@@ -1,0 +1,1 @@
+-keepclassmembers class ge.obd.scanner.MainActivity$Bridge { @android.webkit.JavascriptInterface <methods>; }

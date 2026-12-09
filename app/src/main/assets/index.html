@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1114">
+<title>OBD სკანერი</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm instrument cluster. IDEA: the car's own dashboard + a mechanic's printout.
+   PICTURE: lit check-engine lamp / gauges. COLOUR: graphite, signal green, check-engine amber.
+   TYPE: Noto Sans Georgian + JetBrains Mono for readings. LAYOUT: phone-first, bottom tabs. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f2f3ef,#0e1114);--card:light-dark(#fff,#161a1f);--card2:light-dark(#f7f8f5,#1c2127);
+--line:light-dark(#dde0d9,#262c33);--ink:light-dark(#14181c,#e9ecef);--mute:light-dark(#5b646d,#8d96a0);
+--ok:light-dark(#11804a,#3ddc84);--warn:light-dark(#b85600,#ffa31a);--bad:light-dark(#c62828,#ff6161);
+--acc:light-dark(#0a66c2,#5cb8ff);--mono:"JetBrains Mono",ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans Georgian",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:10px 16px;font-weight:600}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.warn{background:transparent;color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,.chip:focus-visible,.tab:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+h2{font-size:20px;line-height:1.2;margin:0 0 10px}
+.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:10px;min-height:60px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;flex:1;white-space:nowrap}
+.ibtn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}
+.row>.btn{flex:1 1 auto}
+@media(max-width:380px){.brand span{display:none}}
+.pill{font-size:13px;padding:5px 10px;border-radius:99px;background:var(--card2);border:1px solid var(--line);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.pill.on .dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.pill.busy .dot{background:var(--warn);animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.25}}
+</style>
+<header><div class="wrap">
+  <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="7" width="22" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="7" cy="11.5" r="1.3"/><circle cx="11" cy="11.5" r="1.3"/><circle cx="15" cy="11.5" r="1.3"/><circle cx="19" cy="11.5" r="1.3"/><circle cx="9" cy="15.5" r="1.3"/><circle cx="13" cy="15.5" r="1.3"/><circle cx="17" cy="15.5" r="1.3"/></g></svg><span>OBD სკანერი</span></div>
+  <div class="pill" id="pill"><span class="dot"></span><span id="pillTxt">გათიშულია</span></div>
+  <button class="ibtn" id="discBtn" hidden aria-label="გათიშვა" title="გათიშვა"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+</div></header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:center;padding:20px 0 4px}
+.hero h1{font-size:clamp(28px,6vw,44px);line-height:1.08;margin:0 0 10px;text-wrap:balance}
+.hero .pic svg{width:100%;height:auto;display:block;border-radius:22px}
+.opts{display:grid;gap:10px;margin-top:14px}
+.opt{display:flex;gap:12px;align-items:center;text-align:start;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--card);min-height:64px}
+.opt b{display:block}.opt span{font-size:13px;color:var(--mute)}
+.opt.main{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink) inset}
+.opt svg{flex:none}
+.steps{margin:0;padding-inline-start:20px}.steps li{margin:4px 0}
+.alert{border-radius:12px;padding:12px 14px;background:color-mix(in srgb,var(--warn) 14%,transparent);border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);margin:12px 0}
+.alert.bad{background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.hero .pic{order:-1;max-width:420px}}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:4px;margin-top:14px}
+.seg button{min-height:44px;border:0;border-radius:10px;background:none;font-weight:600;color:var(--mute)}
+.seg button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.15)}
+.devs{display:grid;gap:8px}
+.dev{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);min-height:56px}
+.dev b{display:block}.dev span{font-size:13px;color:var(--mute);font-family:var(--mono)}
+.dev.obd{border-color:var(--ok)}
+.wf{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.wf label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+.wf input,.hist input{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);padding:0 12px;font:16px var(--mono)}
+</style>
+<main class="wrap">
+<section id="connect">
+  <div class="hero">
+    <div>
+      <h1>მანქანის დიაგნოსტიკა ტელეფონიდან</h1>
+      <p class="mute">შეცდომის კოდები ქართული ახსნით, VIN, ტექდათვალიერებისთვის მზადყოფნა და ცოცხალი მონაცემები. მუშაობს ნებისმიერ მანქანაზე, რომელსაც სტანდარტული OBD-II აქვს: ევროპაში 2001 წლის შემდეგ ბენზინზე, 2004-ის შემდეგ დიზელზე.</p>
+      <div class="opts">
+        <button class="opt main" id="cLast" hidden><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><div><b>ბოლო ადაპტერთან დაკავშირება</b><span>ერთი შეხებით, არჩევის გარეშე.</span></div></button>
+        <button class="opt main" id="cSerial"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg><div><b>ჩვეულებრივი Bluetooth</b><span>ELM327 და მსგავსი ადაპტერები. ჯერ Android-ის პარამეტრებში დააწყვილე.</span></div></button>
+        <button class="opt" id="cBle"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/><path d="M19 9a4 4 0 0 1 0 6M21.5 6.5a8 8 0 0 1 0 11"/></svg><div><b>Bluetooth LE (BLE)</b><span>Vgate iCar Pro BLE, vLinker, OBDLink CX და სხვა.</span></div></button>
+        <button class="opt" id="cDemo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg><div><b>დემო რეჟიმი</b><span>აპის გასაცნობად, მანქანისა და ადაპტერის გარეშე.</span></div></button>
+      </div>
+      <div id="nativeBox" hidden>
+        <div class="seg" role="tablist"><button data-k="classic" aria-selected="true">Bluetooth</button><button data-k="ble" aria-selected="false">BLE</button><button data-k="wifi" aria-selected="false">Wi-Fi</button></div>
+        <div id="nk-classic" class="nk"><p class="mute small">დაწყვილებული მოწყობილობები. აირჩიე ადაპტერი.</p><div class="devs" id="pairedList"></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="refreshPaired">სიის განახლება</button><button class="btn" id="btSettings">Bluetooth-ის პარამეტრები</button></div></div>
+        <div id="nk-ble" class="nk" hidden><p class="mute small">ადაპტერი ჩართული უნდა იყოს და ახლოს. დაწყვილება საჭირო არ არის.</p><button class="btn pri" id="bleScan" style="width:100%">ძებნა</button><div class="devs" id="bleList" style="margin-top:8px"></div></div>
+        <div id="nk-wifi" class="nk" hidden><p class="mute small">ჯერ ტელეფონი ადაპტერის Wi-Fi ქსელს მიუერთე (ხშირად ჰქვია "WiFi_OBDII" ან "V-LINK"). პარამეტრების უმეტესობას სტანდარტული მისამართი უკვე უწერია.</p>
+          <div class="wf"><label>მისამართი<input id="wfHost" value="192.168.0.10" inputmode="decimal"></label><label>პორტი<input id="wfPort" value="35000" inputmode="numeric"></label></div>
+          <button class="btn pri" id="wfGo" style="width:100%;margin-top:8px">დაკავშირება</button></div>
+      </div>
+      <div id="connErr"></div>
+    </div>
+    <div class="pic">
+      <svg viewBox="0 0 420 320" role="img" aria-label="OBD ადაპტერი მანქანის პორტში და ტელეფონი">
+        <defs><linearGradient id="gD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3139"/><stop offset="1" stop-color="#14181d"/></linearGradient>
+        <linearGradient id="gS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d242b"/><stop offset="1" stop-color="#0b0e11"/></linearGradient></defs>
+        <rect x="0" y="0" width="420" height="320" rx="22" fill="url(#gD)"/>
+        <path d="M0 210 Q210 170 420 210 V320 H0Z" fill="#0f1317"/>
+        <circle cx="120" cy="120" r="74" fill="none" stroke="#39424c" stroke-width="10"/>
+        <circle cx="120" cy="120" r="74" fill="none" stroke="#5cb8ff" stroke-width="10" stroke-dasharray="300 465" stroke-linecap="round" transform="rotate(140 120 120)"/>
+        <text x="120" y="122" fill="#e9ecef" font-size="34" font-weight="700" text-anchor="middle" font-family="JetBrains Mono,monospace">2450</text>
+        <text x="120" y="146" fill="#8d96a0" font-size="13" text-anchor="middle">rpm</text>
+        <g transform="translate(232 70)"><rect width="56" height="40" rx="8" fill="#2b1d06"/><path transform="translate(5 4) scale(.95)" d="M14 4h14v3h-5v3h9l3 3h4v-3h3v14h-3v-3h-4v5l-3 3H18l-4-4h-3v-5H8v5H5V10h3v5h3v-5h3z" fill="#ffa31a"/></g>
+        <text x="300" y="96" fill="#ffa31a" font-size="13" font-family="JetBrains Mono,monospace">P0420</text>
+        <rect x="70" y="232" width="120" height="44" rx="8" fill="#22282f" stroke="#39424c"/>
+        <g fill="#0b0e11">
+          <rect x="82" y="243" width="96" height="22" rx="4"/></g>
+        <rect x="98" y="196" width="64" height="50" rx="10" fill="#1d6bd6"/>
+        <rect x="108" y="206" width="20" height="5" rx="2" fill="#9fd0ff"/>
+        <circle cx="148" cy="209" r="3" fill="#3ddc84"/>
+        <path d="M172 214 q30 -20 60 -6" fill="none" stroke="#5cb8ff" stroke-width="3" stroke-dasharray="4 7" stroke-linecap="round"/>
+        <g transform="translate(250 150) rotate(6)">
+          <rect width="112" height="200" rx="18" fill="url(#gS)" stroke="#39424c" stroke-width="3"/>
+          <rect x="10" y="20" width="92" height="40" rx="8" fill="#1c2127"/>
+          <text x="20" y="46" fill="#3ddc84" font-size="15" font-family="JetBrains Mono,monospace">OK 12.6V</text>
+          <rect x="10" y="68" width="44" height="34" rx="8" fill="#1c2127"/><rect x="58" y="68" width="44" height="34" rx="8" fill="#1c2127"/>
+          <rect x="16" y="88" width="28" height="5" rx="2" fill="#5cb8ff"/><rect x="64" y="88" width="20" height="5" rx="2" fill="#ffa31a"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <div class="card">
+    <h2>დაკავშირებამდე</h2>
+    <ol class="steps">
+      <li>ადაპტერი შეაერთე OBD პორტში. ჩვეულებრივ საჭის ქვემოთაა, მძღოლის მუხლის მხარეს.</li>
+      <li>ჩართე ანთება. ძრავის დაქოქვა არ არის აუცილებელი, მაგრამ ცოცხალი მონაცემებისთვის სჯობს.</li>
+      <li>ჩვეულებრივი Bluetooth ადაპტერისთვის: ტელეფონის პარამეტრები → Bluetooth → დააწყვილე ადაპტერი. მას ხშირად ჰქვია "OBDII" ან "V-LINK", PIN კი 1234 ან 0000 არის.</li>
+      <li>გახსენი ეს გვერდი Chrome-ით და დააჭირე დაკავშირებას.</li>
+    </ol>
+    <div id="support"></div>
+  </div>
+</section>
+
+<style>
+.tabpane{display:none;padding-bottom:20px}.tabpane.on{display:block}
+.mil{display:flex;gap:14px;align-items:center}
+.mil .lamp{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;flex:none;background:var(--card2);border:1px solid var(--line)}
+.mil.lit .lamp{background:color-mix(in srgb,var(--warn) 18%,transparent);border-color:var(--warn)}
+.mil.lit .lamp svg{color:var(--warn);filter:drop-shadow(0 0 8px var(--warn))}
+.mil.off .lamp svg{color:var(--ok)}
+.mil b{font-size:18px;display:block;line-height:1.25}
+.vin{font-family:var(--mono);font-size:clamp(20px,5.4vw,30px);letter-spacing:.06em;font-weight:700;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px;margin-top:12px}
+.kv div{background:var(--card2);border-radius:12px;padding:10px 12px;border:1px solid var(--line)}
+.kv span{display:block;font-size:13px;color:var(--mute)}
+.kv b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:16px;overflow-wrap:anywhere}
+.mons{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
+.mon{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--card2);border:1px solid var(--line)}
+.tag{font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.tag.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.tag.no{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style>
+<section id="app" hidden>
+  <div id="pane-car" class="tabpane on">
+    <div class="card"><div id="milBox" class="mil"><div class="lamp"><svg width="44" height="30" viewBox="0 0 48 32" aria-hidden="true"><path d="M14 4h14v3h-5v3h9l3 3h4v-3h3v14h-3v-3h-4v5l-3 3H18l-4-4h-3v-5H8v5H5V10h3v5h3v-5h3z" fill="currentColor"/></svg></div><div><b id="milTitle">იტვირთება…</b><span class="mute small" id="milSub"></span></div></div></div>
+    <div class="card">
+      <div class="mute small" id="carSrc">მანქანა</div>
+      <h2 id="carName" style="font-size:26px;margin:2px 0 8px">—</h2>
+      <div class="vin" id="vin">—</div>
+      <div class="mute small" id="vinInfo"></div>
+      <div class="kv" id="carKv"></div>
+    </div>
+    <div class="card">
+      <h2>ტექდათვალიერებისთვის მზადყოფნა</h2>
+      <p class="mute small" style="margin-top:-4px">მანქანა თვითონ ამოწმებს სისტემებს. "არ დასრულებულა" ნიშნავს, რომ შემოწმება ჯერ არ ჩატარებულა. ეს ხშირად ხდება შეცდომების წაშლის ან აკუმულატორის გამორთვის შემდეგ, როცა მანქანას ცოტა გაუვლია.</p>
+      <div class="mons" id="mons"></div>
+    </div>
+    <div class="row"><button class="btn" id="refreshCar">განახლება</button></div>
+  </div>
+
+<style>
+.dtc{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:12px 0;border-top:1px solid var(--line)}
+.dtc:first-of-type{border-top:0}
+.dtc .code{font-family:var(--mono);font-weight:700;font-size:22px;color:var(--warn);grid-row:span 2;align-self:start}
+.dtc .cat{font-size:13px;color:var(--mute)}
+.empty{color:var(--ok);font-weight:600;display:flex;gap:8px;align-items:center}
+dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);max-width:min(440px,92vw);padding:20px}
+dialog::backdrop{background:rgb(0 0 0/.55)}
+</style>
+  <div id="pane-dtc" class="tabpane">
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="readDtc">შეცდომების წაკითხვა</button><button class="btn warn" id="clearDtc">შეცდომების წაშლა</button></div>
+    <div class="card"><h2>შენახული შეცდომები</h2><p class="mute small" style="margin-top:-6px">ამ კოდების გამო ინთება Check Engine.</p><div id="dtc03"></div></div>
+    <div class="card"><h2>მოლოდინში მყოფი</h2><p class="mute small" style="margin-top:-6px">პრობლემა ერთხელ დაფიქსირდა. თუ განმეორდა, შეცდომა შენახულებში გადავა.</p><div id="dtc07"></div></div>
+    <div class="card"><h2>მუდმივი</h2><p class="mute small" style="margin-top:-6px">ასეთი კოდი წაშლით არ ქრება. თავისით მოიხსნება, როცა მანქანა დაადასტურებს, რომ პრობლემა გამოსწორდა.</p><div id="dtc0A"></div></div>
+    <div class="card"><h2>შეცდომის მომენტის მონაცემები</h2><p class="mute small" style="margin-top:-6px">რა მდგომარეობაში იყო ძრავი, როცა შეცდომა დაფიქსირდა (freeze frame).</p><div class="kv" id="ff"></div></div>
+  </div>
+  <dialog id="clearDlg">
+    <h2>წავშალო შეცდომები?</h2>
+    <p>წაიშლება შეცდომის კოდები და freeze frame. Check Engine ჩაქრება.</p>
+    <p class="mute small">გაითვალისწინე: მზადყოფნის შემოწმებებიც განულდება და მანქანას რამდენიმე დღე ტარება დასჭირდება, სანამ ტექდათვალიერებას გაივლის. თუ პრობლემა არ გამოსწორებულა, შეცდომა ისევ დაბრუნდება. წაშლამდე ჩაინიშნე კოდები. წაშალე ანთება ჩართულით და ძრავა გამორთულით.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="dlgNo">გაუქმება</button><button class="btn warn" id="dlgYes">წაშლა</button></div>
+  </dialog>
+
+<style>
+.gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.gauge{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:10px 12px 12px;text-align:center}
+.gauge svg{width:100%;height:auto;display:block}
+.gauge .v{font-family:var(--mono);font-size:clamp(26px,8vw,44px);font-weight:700;line-height:1;margin-top:-34px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px;margin-top:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.tile span{font-size:13px;color:var(--mute);line-height:1.3;min-height:2.6em}
+.tile b{font-family:var(--mono);font-size:26px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile b small{font-size:13px;color:var(--mute);font-weight:500;margin-inline-start:4px}
+.tile svg{width:100%;height:28px;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card2);font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.rec{color:var(--bad)!important;border-color:var(--bad)!important}
+.lctl{display:grid;grid-template-columns:1.4fr 1.4fr 1fr;gap:8px;margin-top:12px}
+</style>
+  <div id="pane-live" class="tabpane">
+    <div class="lctl"><button class="btn pri" id="liveBtn">დაწყება</button><button class="btn" id="recBtn">● ჩაწერა</button><button class="btn" id="csvBtn" disabled>CSV</button></div><div class="mute small num" id="hz" style="min-height:20px;margin-top:6px"></div>
+    <div class="gauges" id="gauges"></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card"><details id="chipsBox"><summary>რა ვაჩვენო <span class="mute small" id="selCount" style="margin-inline-start:8px"></span></summary><p class="mute small" style="margin-top:0">აქ მხოლოდ ის პარამეტრებია, რასაც შენი მანქანა აწვდის. რაც ნაკლებს აირჩევ, მით სწრაფად განახლდება.</p><div class="chips" id="chips"></div></details></div>
+  </div>
+
+<style>
+pre.rep{white-space:pre-wrap;font-family:var(--mono);font-size:13px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;max-height:60vh;overflow:auto}
+.term{display:flex;gap:8px;margin-top:10px}
+.term input{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);padding:0 12px;font:16px var(--mono)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
+  <div id="pane-rep" class="tabpane">
+    <div class="card"><h2>დიაგნოსტიკის ანგარიში</h2><p class="mute small" style="margin-top:-6px">ხელოსანთან გასაგზავნად ან მეორადი მანქანის ყიდვისას შესამოწმებლად.</p>
+      <pre class="rep" id="rep"></pre>
+      <div class="row" style="margin-top:10px"><button class="btn pri" id="shareRep" hidden>გაზიარება</button><button class="btn" id="copyRep">კოპირება</button><button class="btn" id="dlRep">ჩამოტვირთვა (.txt)</button></div></div>
+    <div class="card"><h2>სკანირების ისტორია</h2><p class="mute small" style="margin-top:-6px">ბოლო 30 შემოწმება ამ ტელეფონზე.</p><div id="hist"></div></div>
+    <div class="card"><details><summary>ადაპტერის ჟურნალი და ბრძანებები (გამოცდილი მომხმარებლისთვის)</summary>
+      <pre class="rep" id="log" style="max-height:40vh"></pre>
+      <form class="term" id="termF"><input id="termI" placeholder="მაგ.: ATRV ან 010C" autocomplete="off" autocapitalize="characters"><button class="btn">გაგზავნა</button></form>
+    </details></div>
+  </div>
+</section>
+</main>
+
+<style>
+nav.tabs{position:fixed;inset:auto 0 0 0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+.tab{border:0;background:none;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;color:var(--mute)}
+.tab[aria-selected=true]{color:var(--ink);font-weight:600}
+.tab .badge{position:absolute;margin:-18px 0 0 26px;background:var(--warn);color:#000;border-radius:99px;font-size:11px;font-weight:700;padding:0 6px}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:9;max-width:90vw}
+</style>
+<nav class="tabs" id="tabs" hidden role="tablist">
+  <button class="tab" role="tab" aria-selected="true" data-t="car"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V11l2-5h10l2 5v5M3 16h18v3h-3M6 19H3"/><circle cx="7.5" cy="13.5" r="1"/><circle cx="16.5" cy="13.5" r="1"/></svg>მანქანა</button>
+  <button class="tab" role="tab" aria-selected="false" data-t="dtc"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>შეცდომები<span class="badge" id="badge" hidden></span></button>
+  <button class="tab" role="tab" aria-selected="false" data-t="live"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/></svg>ცოცხალი</button>
+  <button class="tab" role="tab" aria-selected="false" data-t="rep"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h4"/></svg>ანგარიში</button>
+</nav>
+
+<script>
+{
+/* ================= helpers ================= */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const hex2=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const hexOf=l=>l.replace(/\s/g,'').toUpperCase();
+const bytesOf=h=>/^([0-9A-F]{2})+$/.test(h)?h.match(/../g).map(x=>parseInt(x,16)):null;
+const fmt=(v,d=0)=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d}).replace(/,/g,' '):'—';
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+function toast(t,ms=2600){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),ms)}
+function download(name,text,type='text/plain'){if(NA){try{NA.saveFile(name,'\ufeff'+text);toast('შენახულია: Downloads / '+name,3500)}catch{toast('შენახვა ვერ მოხერხდა')}return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+text],{type:type+';charset=utf-8'}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+
+/* ================= reference data ================= */
+const SPP='00001101-0000-1000-8000-00805f9b34fb';
+const u16=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
+const BLE=[
+ {s:u16('fff0'),n:u16('fff1'),w:u16('fff2')},
+ {s:u16('ffe0'),n:u16('ffe1'),w:u16('ffe1')},
+ {s:u16('18f0'),n:u16('2af0'),w:u16('2af1')},
+ {s:'e7810a71-73ae-499d-8c15-faa9aef0c3f2',n:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f',w:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'},
+];
+const PROTO={1:'SAE J1850 PWM',2:'SAE J1850 VPW',3:'ISO 9141-2',4:'ISO 14230-4 KWP (5 baud)',5:'ISO 14230-4 KWP (სწრაფი)',6:'CAN 11 bit, 500 kbit',7:'CAN 29 bit, 500 kbit',8:'CAN 11 bit, 250 kbit',9:'CAN 29 bit, 250 kbit',A:'SAE J1939 CAN',B:'CAN (მომხმარებლის 1)',C:'CAN (მომხმარებლის 2)'};
+const W16=b=>b[0]*256+b[1];
+const P={
+ '0C':{n:'ბრუნები',u:'rpm',f:b=>W16(b)/4,max:7000,g:1},
+ '0D':{n:'სიჩქარე',u:'კმ/სთ',f:b=>b[0],max:220,g:1},
+ '05':{n:'ძრავის ტემპერატურა',u:'°C',f:b=>b[0]-40},
+ '04':{n:'ძრავის დატვირთვა',u:'%',f:b=>b[0]*100/255},
+ '11':{n:'დროსელის მდებარეობა',u:'%',f:b=>b[0]*100/255},
+ '42':{n:'ბორტქსელის ძაბვა',u:'V',f:b=>W16(b)/1000,d:2},
+ '0F':{n:'შემავალი ჰაერის ტემპ.',u:'°C',f:b=>b[0]-40},
+ '10':{n:'ჰაერის ხარჯი (MAF)',u:'გ/წმ',f:b=>W16(b)/100,d:1},
+ '0B':{n:'კოლექტორის წნევა (MAP)',u:'kPa',f:b=>b[0]},
+ '2F':{n:'საწვავის დონე',u:'%',f:b=>b[0]*100/255},
+ '5C':{n:'ზეთის ტემპერატურა',u:'°C',f:b=>b[0]-40},
+ '5E':{n:'საწვავის ხარჯი',u:'ლ/სთ',f:b=>W16(b)/20,d:1},
+ '06':{n:'საწვავის მოკლე კორექცია, ბ1',u:'%',f:b=>(b[0]-128)*100/128,d:1},
+ '07':{n:'საწვავის გრძელი კორექცია, ბ1',u:'%',f:b=>(b[0]-128)*100/128,d:1},
+ '08':{n:'საწვავის მოკლე კორექცია, ბ2',u:'%',f:b=>(b[0]-128)*100/128,d:1},
+ '09':{n:'საწვავის გრძელი კორექცია, ბ2',u:'%',f:b=>(b[0]-128)*100/128,d:1},
+ '0E':{n:'აალების წინსწრება',u:'°',f:b=>b[0]/2-64,d:1},
+ '0A':{n:'საწვავის წნევა',u:'kPa',f:b=>b[0]*3},
+ '22':{n:'რამპის წნევა (ფარდობითი)',u:'kPa',f:b=>W16(b)*0.079},
+ '23':{n:'რამპის წნევა',u:'kPa',f:b=>W16(b)*10},
+ '2C':{n:'EGR ბრძანება',u:'%',f:b=>b[0]*100/255},
+ '33':{n:'ატმოსფერული წნევა',u:'kPa',f:b=>b[0]},
+ '3C':{n:'კატალიზატორის ტემპ.',u:'°C',f:b=>W16(b)/10-40},
+ '43':{n:'აბსოლუტური დატვირთვა',u:'%',f:b=>W16(b)*100/255},
+ '44':{n:'ნარევის ბრძანება (λ)',u:'λ',f:b=>W16(b)/32768,d:2},
+ '45':{n:'დროსელის ფარდობითი მდებ.',u:'%',f:b=>b[0]*100/255},
+ '46':{n:'გარე ტემპერატურა',u:'°C',f:b=>b[0]-40},
+ '49':{n:'აქსელერატორის პედალი',u:'%',f:b=>b[0]*100/255},
+ '1F':{n:'დრო დაქოქვიდან',u:'წმ',f:b=>W16(b)},
+ '21':{n:'გავლილი Check Engine-ით',u:'კმ',f:b=>W16(b)},
+ '31':{n:'გავლილი შეცდომების წაშლის შემდეგ',u:'კმ',f:b=>W16(b)},
+ '4D':{n:'დრო Check Engine-ით',u:'წთ',f:b=>W16(b)},
+ '4E':{n:'დრო შეცდომების წაშლის შემდეგ',u:'წთ',f:b=>W16(b)},
+ 'A6':{n:'გარბენი',u:'კმ',f:b=>(b[0]*16777216+b[1]*65536+b[2]*256+b[3])/10},
+};
+const LEN=p=>p==='A6'?4:['0C','10','1F','21','22','23','31','3C','42','43','44','4D','4E','5E'].includes(p)?2:1;
+const LIVE_DEFAULT=['0C','0D','05','04','11','42','0F','10','2F','5C','06','07'];
+const OBDSTD={1:'OBD-II (აშშ, CARB)',2:'OBD (აშშ, EPA)',3:'OBD და OBD-II',4:'OBD-I',5:'OBD-ს არ შეესაბამება',6:'EOBD (ევროპა)',7:'EOBD და OBD-II',8:'EOBD და OBD',9:'EOBD, OBD და OBD-II',10:'JOBD (იაპონია)',11:'JOBD და OBD-II',12:'JOBD და EOBD',13:'JOBD, EOBD და OBD-II',17:'EMD',18:'EMD+',19:'HD OBD-C',20:'HD OBD',21:'WWH OBD',23:'HD EOBD-I',24:'HD EOBD-I N',25:'HD EOBD-II',26:'HD EOBD-II N',28:'OBDBr-1 (ბრაზილია)',29:'OBDBr-2',30:'KOBD (კორეა)',31:'IOBD I (ინდოეთი)',32:'IOBD II',33:'HD EOBD-IV'};
+const FUEL={1:'ბენზინი',2:'მეთანოლი',3:'ეთანოლი',4:'დიზელი',5:'თხევადი აირი (LPG)',6:'ბუნებრივი აირი (CNG)',7:'პროპანი',8:'ელექტრო',9:'ბენზინი + ორსაწვავიანი',10:'მეთანოლი + ორსაწვავიანი',11:'ეთანოლი + ორსაწვავიანი',12:'LPG + ორსაწვავიანი',13:'CNG + ორსაწვავიანი',14:'პროპანი + ორსაწვავიანი',15:'ელექტრო + ორსაწვავიანი',16:'ბენზინი/ელექტრო',17:'ჰიბრიდი, ბენზინი',18:'ჰიბრიდი, ეთანოლი',19:'ჰიბრიდი, დიზელი',20:'ჰიბრიდი, ელექტრო',21:'ჰიბრიდი, შერეული',22:'ჰიბრიდი, რეგენერაციით',23:'ორსაწვავიანი დიზელი'};
+const WMI={WAU:'Audi',TRU:'Audi',WUA:'Audi Sport',WVW:'Volkswagen',WVG:'Volkswagen',WV1:'Volkswagen (კომერციული)',WV2:'Volkswagen (კომერციული)','3VW':'Volkswagen','1VW':'Volkswagen',WBA:'BMW',WBS:'BMW M',WBY:'BMW i','5UX':'BMW',WMW:'MINI',WDD:'Mercedes-Benz',WDB:'Mercedes-Benz',WDC:'Mercedes-Benz',W1K:'Mercedes-Benz',W1N:'Mercedes-Benz',W1V:'Mercedes-Benz (ფურგონი)','4JG':'Mercedes-Benz','1FA':'Ford','1FT':'Ford (პიკაპი)','1FM':'Ford','1FD':'Ford','3FA':'Ford','2FM':'Ford',WF0:'Ford (ევროპა)',NM0:'Ford (თურქეთი)','1LN':'Lincoln','5LM':'Lincoln','1G1':'Chevrolet','1GC':'Chevrolet','1GN':'Chevrolet','2G1':'Chevrolet','3GN':'Chevrolet',KL1:'Chevrolet','1G6':'Cadillac','1GY':'Cadillac','1GK':'GMC','1GT':'GMC','2GK':'GMC',JTD:'Toyota',JTE:'Toyota',JTN:'Toyota',JT2:'Toyota',JTM:'Toyota','4T1':'Toyota','4T3':'Toyota','5TD':'Toyota','5TF':'Toyota','2T1':'Toyota','2T3':'Toyota',SB1:'Toyota',VNK:'Toyota',NMT:'Toyota',JTH:'Lexus',JTJ:'Lexus','2T2':'Lexus','58A':'Lexus',JHM:'Honda','1HG':'Honda','2HG':'Honda','5FN':'Honda','19X':'Honda','5J6':'Honda',JN1:'Nissan',JN8:'Nissan','1N4':'Nissan','1N6':'Nissan','5N1':'Nissan','3N1':'Nissan',SJN:'Nissan',JN3:'Infiniti',KMH:'Hyundai',KM8:'Hyundai','5NP':'Hyundai','5NM':'Hyundai',TMA:'Hyundai',KNA:'Kia',KND:'Kia','5XY':'Kia','3KP':'Kia',JM1:'Mazda',JM3:'Mazda',JF1:'Subaru',JF2:'Subaru','4S3':'Subaru','4S4':'Subaru',JA3:'Mitsubishi',JA4:'Mitsubishi',JMB:'Mitsubishi',SAL:'Land Rover',SAJ:'Jaguar',YV1:'Volvo',YV4:'Volvo',WP0:'Porsche',WP1:'Porsche',ZFA:'Fiat',ZAR:'Alfa Romeo',ZFF:'Ferrari',ZHW:'Lamborghini',VF1:'Renault',VF3:'Peugeot',VF7:'Citroën',VR1:'DS',TMB:'Škoda',VSS:'SEAT',W0L:'Opel',W0V:'Opel','1C4':'Chrysler / Jeep / Dodge','1C3':'Chrysler','1J4':'Jeep','1J8':'Jeep','1C6':'Ram','2C3':'Chrysler','2C4':'Chrysler','1B3':'Dodge','2B3':'Dodge','5YJ':'Tesla','7SA':'Tesla',XTA:'Lada',UU1:'Dacia',LVS:'Ford (ჩინეთი)',LSV:'Volkswagen (ჩინეთი)'};
+const VAGM={'8V':'A3','8Y':'A3','8P':'A3','8K':'A4','8W':'A4','8T':'A5','F5':'A5','4G':'A6 / A7','4F':'A6','4K':'A6 / A7','4H':'A8','4N':'A8','8U':'Q3','F3':'Q3','8R':'Q5','FY':'Q5','4L':'Q7','4M':'Q7 / Q8','GA':'Q2','8X':'A1','GB':'A1','8J':'TT','FV':'TT','4S':'R8','GE':'e-tron',
+ '1K':'Golf V / Jetta','5K':'Golf VI','AU':'Golf VII','CD':'Golf VIII','3C':'Passat B6 / B7 / CC','3G':'Passat B8','6R':'Polo V','AW':'Polo VI','5N':'Tiguan','AD':'Tiguan II','7L':'Touareg','7P':'Touareg II','CR':'Touareg III','1T':'Touran','7N':'Sharan','2K':'Caddy','7H':'Transporter T5','7E':'Transporter T5','13':'Scirocco','5C':'Beetle','1F':'Eos','A1':'T-Roc','3H':'Arteon',
+ '1Z':'Octavia II','5E':'Octavia III','NX':'Octavia IV','3T':'Superb II','3V':'Superb III','5J':'Fabia II / Roomster','NJ':'Fabia III','5L':'Yeti','NS':'Kodiaq','NU':'Karoq','1P':'Leon II','5F':'Leon III','6J':'Ibiza IV','KJ':'Ibiza V','5P':'Altea'};
+const VAGW=['WAU','TRU','WVW','WVG','WV1','WV2','TMB','VSS','WUA'];
+function offlineCar(v){if(!v)return null;const make=WMI[v.slice(0,3)]||null;let model=null;
+ if(VAGW.includes(v.slice(0,3))&&v.slice(3,6)==='ZZZ')model=VAGM[v.slice(6,8)]||null;
+ return{make,model,year:vinYear(v),country:COUNTRY(v[0])}}
+const PROTO_HINT={1:'სავარაუდოდ Ford (აშშ, 2008 წლამდე)',2:'სავარაუდოდ GM ან Chrysler (აშშ, 2008 წლამდე)',3:'სავარაუდოდ ევროპული ან აზიური, 2008 წლამდე',4:'სავარაუდოდ ევროპული, კორეული ან იაპონური, 2008 წლამდე',5:'სავარაუდოდ ევროპული, კორეული ან იაპონური, 2008 წლამდე'};
+const COUNTRY=c=>/[1-5]/.test(c)?({1:'აშშ',4:'აშშ',5:'აშშ',2:'კანადა',3:'მექსიკა'})[c]:({J:'იაპონია',K:'სამხრეთ კორეა',L:'ჩინეთი',S:'დიდი ბრიტანეთი',W:'გერმანია',V:'საფრანგეთი / ესპანეთი',Z:'იტალია',Y:'შვედეთი / ფინეთი',T:'ჩეხეთი / უნგრეთი',X:'რუსეთი',N:'თურქეთი',U:'რუმინეთი'})[c]||'';
+const YEARC='ABCDEFGHJKLMNPRSTVWXY123456789';
+function vinYear(v){const i=YEARC.indexOf(v[9]);if(i<0)return null;const now=new Date().getFullYear()+1;let y=1980+i;while(y+30<=now)y+=30;return y}
+
+/* DTC descriptions (generic SAE J2012 codes) */
+const DTC={};
+`P0010|შეწოვის განაწილების ლილვის რეგულატორის (VVT) წრედი, ბანკი 1
+P0011|შეწოვის განაწილების ლილვის დრო ძალიან წინ / მუშაობის დარღვევა, ბანკი 1
+P0012|შეწოვის განაწილების ლილვის დრო ძალიან უკან, ბანკი 1
+P0013|გამოშვების განაწილების ლილვის რეგულატორის წრედი, ბანკი 1
+P0014|გამოშვების განაწილების ლილვის დრო ძალიან წინ, ბანკი 1
+P0016|მუხლა ლილვისა და განაწილების ლილვის პოზიციები არ ემთხვევა (ბანკი 1, სენსორი A). ხშირად ძრავის ჯაჭვი ან ღვედია
+P0017|მუხლა ლილვისა და განაწილების ლილვის პოზიციები არ ემთხვევა (ბანკი 1, სენსორი B)
+P0030|ჟანგბადის სენსორის გამათბობლის წრედი, ბანკი 1 სენსორი 1
+P0036|ჟანგბადის სენსორის გამათბობლის წრედი, ბანკი 1 სენსორი 2
+P0068|MAP/MAF სენსორი და დროსელის პოზიცია ერთმანეთს არ ემთხვევა. შესაძლოა ჰაერის გაჟონვაა
+P0087|საწვავის რამპაში წნევა ძალიან დაბალია
+P0088|საწვავის რამპაში წნევა ძალიან მაღალია
+P0093|საწვავის სისტემაში დიდი გაჟონვაა
+P0100|ჰაერის ხარჯის სენსორის (MAF) წრედი
+P0101|ჰაერის ხარჯის სენსორი (MAF) არასწორ მნიშვნელობებს აჩვენებს
+P0102|MAF სენსორის სიგნალი დაბალია
+P0103|MAF სენსორის სიგნალი მაღალია
+P0105|კოლექტორის წნევის სენსორის (MAP) წრედი
+P0106|კოლექტორის წნევის სენსორი (MAP) არასწორ მნიშვნელობებს აჩვენებს
+P0107|MAP სენსორის სიგნალი დაბალია
+P0108|MAP სენსორის სიგნალი მაღალია
+P0110|შემავალი ჰაერის ტემპერატურის სენსორის წრედი
+P0112|შემავალი ჰაერის ტემპერატურის სენსორის სიგნალი დაბალია
+P0113|შემავალი ჰაერის ტემპერატურის სენსორის სიგნალი მაღალია
+P0115|ძრავის ტემპერატურის სენსორის წრედი
+P0116|ძრავის ტემპერატურის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0117|ძრავის ტემპერატურის სენსორის სიგნალი დაბალია
+P0118|ძრავის ტემპერატურის სენსორის სიგნალი მაღალია
+P0120|დროსელის პოზიციის სენსორის წრედი
+P0121|დროსელის პოზიციის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0122|დროსელის პოზიციის სენსორის სიგნალი დაბალია
+P0123|დროსელის პოზიციის სენსორის სიგნალი მაღალია
+P0125|ძრავი ნარევის ზუსტი რეგულირებისთვის საკმარისად არ თბება
+P0128|თერმოსტატი: ძრავი ნორმალურ ტემპერატურამდე ვერ თბება. ხშირად თერმოსტატი ღიად არის გაჭედილი
+P0130|ჟანგბადის სენსორის წრედი, ბანკი 1 სენსორი 1
+P0131|ჟანგბადის სენსორის ძაბვა დაბალია, ბანკი 1 სენსორი 1
+P0132|ჟანგბადის სენსორის ძაბვა მაღალია, ბანკი 1 სენსორი 1
+P0133|ჟანგბადის სენსორი ნელა რეაგირებს, ბანკი 1 სენსორი 1. ხშირად ძველი სენსორია
+P0134|ჟანგბადის სენსორი არ რეაგირებს, ბანკი 1 სენსორი 1
+P0135|ჟანგბადის სენსორის გამათბობელი, ბანკი 1 სენსორი 1
+P0136|ჟანგბადის სენსორის წრედი, ბანკი 1 სენსორი 2 (კატალიზატორის შემდეგ)
+P0137|ჟანგბადის სენსორის ძაბვა დაბალია, ბანკი 1 სენსორი 2
+P0138|ჟანგბადის სენსორის ძაბვა მაღალია, ბანკი 1 სენსორი 2
+P0139|ჟანგბადის სენსორი ნელა რეაგირებს, ბანკი 1 სენსორი 2
+P0140|ჟანგბადის სენსორი არ რეაგირებს, ბანკი 1 სენსორი 2
+P0141|ჟანგბადის სენსორის გამათბობელი, ბანკი 1 სენსორი 2
+P0150|ჟანგბადის სენსორის წრედი, ბანკი 2 სენსორი 1
+P0155|ჟანგბადის სენსორის გამათბობელი, ბანკი 2 სენსორი 1
+P0161|ჟანგბადის სენსორის გამათბობელი, ბანკი 2 სენსორი 2
+P0171|ღარიბი ნარევი (ბევრი ჰაერი), ბანკი 1. ხშირად ჰაერის გაჟონვა, ჭუჭყიანი MAF ან სუსტი საწვავის ტუმბოა
+P0172|მდიდარი ნარევი (ბევრი საწვავი), ბანკი 1
+P0174|ღარიბი ნარევი, ბანკი 2
+P0175|მდიდარი ნარევი, ბანკი 2
+P0190|საწვავის რამპის წნევის სენსორის წრედი
+P0191|საწვავის რამპის წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0193|საწვავის რამპის წნევის სენსორის სიგნალი მაღალია
+P0200|ინჟექტორების წრედი
+P0201|ინჟექტორის წრედი, ცილინდრი 1
+P0202|ინჟექტორის წრედი, ცილინდრი 2
+P0203|ინჟექტორის წრედი, ცილინდრი 3
+P0204|ინჟექტორის წრედი, ცილინდრი 4
+P0205|ინჟექტორის წრედი, ცილინდრი 5
+P0206|ინჟექტორის წრედი, ცილინდრი 6
+P0217|ძრავი გადახურდა
+P0219|ძრავის ბრუნებმა დასაშვებ ზღვარს გადააჭარბა
+P0230|საწვავის ტუმბოს წრედი
+P0234|ტურბოს წნევა ძალიან მაღალია
+P0299|ტურბოს წნევა ძალიან დაბალია. ხშირად ჰაერის მილის გაჟონვაა ან ტურბოს პრობლემა
+P0300|აალების გამოტოვება რამდენიმე ცილინდრში. სანთლები, კოჭები, საწვავი ან ჰაერის გაჟონვა
+P0301|აალების გამოტოვება, ცილინდრი 1
+P0302|აალების გამოტოვება, ცილინდრი 2
+P0303|აალების გამოტოვება, ცილინდრი 3
+P0304|აალების გამოტოვება, ცილინდრი 4
+P0305|აალების გამოტოვება, ცილინდრი 5
+P0306|აალების გამოტოვება, ცილინდრი 6
+P0307|აალების გამოტოვება, ცილინდრი 7
+P0308|აალების გამოტოვება, ცილინდრი 8
+P0325|დეტონაციის სენსორის წრედი, ბანკი 1
+P0327|დეტონაციის სენსორის სიგნალი დაბალია, ბანკი 1
+P0328|დეტონაციის სენსორის სიგნალი მაღალია, ბანკი 1
+P0335|მუხლა ლილვის პოზიციის სენსორის წრედი
+P0336|მუხლა ლილვის პოზიციის სენსორი არასწორ სიგნალს იძლევა
+P0340|განაწილების ლილვის პოზიციის სენსორის წრედი, ბანკი 1
+P0341|განაწილების ლილვის პოზიციის სენსორი არასწორ სიგნალს იძლევა
+P0351|აალების კოჭის წრედი, ცილინდრი 1
+P0352|აალების კოჭის წრედი, ცილინდრი 2
+P0353|აალების კოჭის წრედი, ცილინდრი 3
+P0354|აალების კოჭის წრედი, ცილინდრი 4
+P0355|აალების კოჭის წრედი, ცილინდრი 5
+P0356|აალების კოჭის წრედი, ცილინდრი 6
+P0380|სანთელ-გამახურებლის წრედი (დიზელი)
+P0400|გამონაბოლქვის რეცირკულაციის (EGR) ნაკადის პრობლემა
+P0401|EGR ნაკადი არასაკმარისია. ხშირად ჭვარტლით გაჭედილი სარქველია
+P0402|EGR ნაკადი ზედმეტია
+P0403|EGR სარქველის მართვის წრედი
+P0404|EGR სარქველი არასწორად მუშაობს
+P0410|მეორადი ჰაერის მიწოდების სისტემა
+P0420|კატალიზატორის ეფექტიანობა ზღვარზე დაბალია, ბანკი 1
+P0430|კატალიზატორის ეფექტიანობა ზღვარზე დაბალია, ბანკი 2
+P0440|საწვავის ორთქლის სისტემის (EVAP) პრობლემა
+P0441|EVAP სისტემის გამწმენდი ნაკადი არასწორია
+P0442|EVAP სისტემაში მცირე გაჟონვაა. შეამოწმე, კარგად არის თუ არა დახურული ავზის თავსახური
+P0443|EVAP გამწმენდი სარქველის წრედი
+P0446|EVAP სავენტილაციო სარქველის მართვა
+P0455|EVAP სისტემაში დიდი გაჟონვაა. ხშირად ავზის თავსახური ღიაა ან დაზიანებულია
+P0456|EVAP სისტემაში ძალიან მცირე გაჟონვაა
+P0480|გაგრილების ვენტილატორის მართვის წრედი
+P0500|სიჩქარის სენსორი
+P0505|უქმი სვლის მართვის სისტემა
+P0506|უქმი სვლის ბრუნები მოსალოდნელზე დაბალია
+P0507|უქმი სვლის ბრუნები მოსალოდნელზე მაღალია. ხშირად ჰაერის გაჟონვაა ან დროსელია ჭუჭყიანი
+P0520|ზეთის წნევის სენსორის წრედი
+P0562|ბორტქსელის ძაბვა დაბალია. შეამოწმე აკუმულატორი და გენერატორი
+P0563|ბორტქსელის ძაბვა მაღალია
+P0571|სამუხრუჭე პედლის გადამრთველი
+P0600|კავშირის შეცდომა მართვის ბლოკებს შორის
+P0601|ძრავის კომპიუტერის მეხსიერების შეცდომა
+P0606|ძრავის კომპიუტერის პროცესორის შეცდომა
+P0627|საწვავის ტუმბოს მართვის წრედი გაწყვეტილია
+P0641|სენსორების საყრდენი ძაბვა A
+P0700|გადაცემათა კოლოფის მართვის სისტემაში შეცდომაა. დეტალები კოლოფის ბლოკშია
+P0705|გადაცემათა კოლოფის სელექტორის სენსორი
+P0715|კოლოფის შემავალი ლილვის სიჩქარის სენსორი
+P0720|კოლოფის გამომავალი ლილვის სიჩქარის სენსორი
+P0730|გადაცემის არასწორი შეფარდება. კოლოფი სრიალებს
+P0740|ჰიდროტრანსფორმატორის ბლოკირების წრედი
+P0750|გადართვის სოლენოიდი A
+P2002|ნაწილაკების ფილტრის (DPF) ეფექტიანობა დაბალია, ბანკი 1
+P2096|კატალიზატორის შემდეგ ნარევი ძალიან ღარიბია, ბანკი 1
+P2097|კატალიზატორის შემდეგ ნარევი ძალიან მდიდარია, ბანკი 1
+P2135|დროსელის/პედლის პოზიციის სენსორები ერთმანეთს არ ემთხვევა
+P2187|ღარიბი ნარევი უქმ სვლაზე, ბანკი 1. ხშირად ჰაერის გაჟონვაა
+P2188|მდიდარი ნარევი უქმ სვლაზე, ბანკი 1
+P2195|ჟანგბადის სენსორი "ღარიბზეა" გაჭედილი, ბანკი 1 სენსორი 1
+P2196|ჟანგბადის სენსორი "მდიდარზეა" გაჭედილი, ბანკი 1 სენსორი 1
+P2270|ჟანგბადის სენსორი "ღარიბზეა" გაჭედილი, ბანკი 1 სენსორი 2
+P2271|ჟანგბადის სენსორი "მდიდარზეა" გაჭედილი, ბანკი 1 სენსორი 2
+P242F|ნაწილაკების ფილტრი (DPF) ფერფლით არის გაჭედილი
+P2463|ნაწილაკების ფილტრში (DPF) ჭვარტლი დაგროვდა. საჭიროა რეგენერაცია
+P0019|მუხლა და გამოშვების განაწილების ლილვის პოზიციები არ ემთხვევა (ბანკი 1, სენსორი B)
+P0021|შეწოვის განაწილების ლილვის დრო ძალიან წინ, ბანკი 2
+P0031|ჟანგბადის სენსორის გამათბობლის წრედი დაბალია, ბანკი 1 სენსორი 1
+P0037|ჟანგბადის სენსორის გამათბობლის წრედი დაბალია, ბანკი 1 სენსორი 2
+P0038|ჟანგბადის სენსორის გამათბობლის წრედი მაღალია, ბანკი 1 სენსორი 2
+P0050|ჟანგბადის სენსორის გამათბობლის წრედი, ბანკი 2 სენსორი 1
+P0069|კოლექტორის წნევა და ატმოსფერული წნევა არ ემთხვევა ერთმანეთს
+P0089|საწვავის წნევის რეგულატორი არასწორად მუშაობს
+P0090|საწვავის წნევის რეგულატორის წრედი
+P0111|შემავალი ჰაერის ტემპერატურის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0119|ძრავის ტემპერატურის სენსორის სიგნალი წყვეტილია
+P0127|შემავალი ჰაერის ტემპერატურა ძალიან მაღალია
+P0151|ჟანგბადის სენსორის ძაბვა დაბალია, ბანკი 2 სენსორი 1
+P0152|ჟანგბადის სენსორის ძაბვა მაღალია, ბანკი 2 სენსორი 1
+P0153|ჟანგბადის სენსორი ნელა რეაგირებს, ბანკი 2 სენსორი 1
+P0154|ჟანგბადის სენსორი არ რეაგირებს, ბანკი 2 სენსორი 1
+P0156|ჟანგბადის სენსორის წრედი, ბანკი 2 სენსორი 2
+P0157|ჟანგბადის სენსორის ძაბვა დაბალია, ბანკი 2 სენსორი 2
+P0158|ჟანგბადის სენსორის ძაბვა მაღალია, ბანკი 2 სენსორი 2
+P0192|საწვავის რამპის წნევის სენსორის სიგნალი დაბალია
+P0207|ინჟექტორის წრედი, ცილინდრი 7
+P0208|ინჟექტორის წრედი, ცილინდრი 8
+P0220|დროსელის/პედლის პოზიციის სენსორის B წრედი
+P0222|დროსელის/პედლის პოზიციის სენსორის B სიგნალი დაბალია
+P0223|დროსელის/პედლის პოზიციის სენსორის B სიგნალი მაღალია
+P0235|ტურბოს წნევის სენსორის წრედი
+P0236|ტურბოს წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0237|ტურბოს წნევის სენსორის სიგნალი დაბალია
+P0238|ტურბოს წნევის სენსორის სიგნალი მაღალია
+P0243|ტურბოს ვეისტგეიტის სოლენოიდის წრედი
+P0261|ინჟექტორის წრედი დაბალია, ცილინდრი 1
+P0264|ინჟექტორის წრედი დაბალია, ცილინდრი 2
+P0267|ინჟექტორის წრედი დაბალია, ცილინდრი 3
+P0270|ინჟექტორის წრედი დაბალია, ცილინდრი 4
+P0309|აალების გამოტოვება, ცილინდრი 9
+P0310|აალების გამოტოვება, ცილინდრი 10
+P0313|აალების გამოტოვება საწვავის დაბალი დონისას
+P0316|აალების გამოტოვება დაქოქვისას (პირველ 1000 ბრუნში)
+P0330|დეტონაციის სენსორის წრედი, ბანკი 2
+P0332|დეტონაციის სენსორის სიგნალი დაბალია, ბანკი 2
+P0342|განაწილების ლილვის პოზიციის სენსორის სიგნალი დაბალია, ბანკი 1
+P0343|განაწილების ლილვის პოზიციის სენსორის სიგნალი მაღალია, ბანკი 1
+P0345|განაწილების ლილვის პოზიციის სენსორის წრედი, ბანკი 2
+P0365|გამოშვების განაწილების ლილვის სენსორის წრედი, ბანკი 1
+P0366|გამოშვების განაწილების ლილვის სენსორი არასწორ სიგნალს იძლევა
+P0390|განაწილების ლილვის პოზიციის სენსორის B წრედი, ბანკი 2
+P0405|EGR სენსორის სიგნალი დაბალია
+P0406|EGR სენსორის სიგნალი მაღალია
+P0411|მეორადი ჰაერის ნაკადი არასწორია
+P0421|გამაცხელებელი კატალიზატორის ეფექტიანობა დაბალია, ბანკი 1
+P0431|გამაცხელებელი კატალიზატორის ეფექტიანობა დაბალია, ბანკი 2
+P0444|EVAP გამწმენდი სარქველის წრედი გაწყვეტილია
+P0449|EVAP სავენტილაციო სარქველის წრედი
+P0451|EVAP წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0452|EVAP წნევის სენსორის სიგნალი დაბალია
+P0453|EVAP წნევის სენსორის სიგნალი მაღალია
+P0457|EVAP სისტემაში გაჟონვაა: ავზის თავსახური მოშვებულია ან აკლია
+P0461|საწვავის დონის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0462|საწვავის დონის სენსორის სიგნალი დაბალია
+P0463|საწვავის დონის სენსორის სიგნალი მაღალია
+P0471|გამონაბოლქვის წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0472|გამონაბოლქვის წნევის სენსორის სიგნალი დაბალია
+P0473|გამონაბოლქვის წნევის სენსორის სიგნალი მაღალია
+P0501|სიჩქარის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0502|სიჩქარის სენსორის სიგნალი დაბალია
+P0503|სიჩქარის სენსორის სიგნალი წყვეტილია
+P0521|ზეთის წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0522|ზეთის წნევის სენსორის სიგნალი დაბალია
+P0523|ზეთის წნევის სენსორის სიგნალი მაღალია
+P0532|კონდიციონერის წნევის სენსორის სიგნალი დაბალია
+P0533|კონდიციონერის წნევის სენსორის სიგნალი მაღალია
+P0560|ბორტქსელის ძაბვის პრობლემა
+P0603|ძრავის კომპიუტერის შენახვადი მეხსიერების შეცდომა
+P0604|ძრავის კომპიუტერის ოპერატიული მეხსიერების შეცდომა
+P0605|ძრავის კომპიუტერის მუდმივი მეხსიერების შეცდომა
+P0620|გენერატორის მართვის წრედი
+P0645|კონდიციონერის კლაჭის რელეს წრედი
+P0650|Check Engine ნათურის წრედი
+P0670|სანთელ-გამახურებლების მართვის ბლოკის წრედი (დიზელი)
+P0671|სანთელ-გამახურებელი, ცილინდრი 1
+P0672|სანთელ-გამახურებელი, ცილინდრი 2
+P0673|სანთელ-გამახურებელი, ცილინდრი 3
+P0674|სანთელ-გამახურებელი, ცილინდრი 4
+P0691|გაგრილების ვენტილატორის 1 წრედი დაბალია
+P0692|გაგრილების ვენტილატორის 1 წრედი მაღალია
+P0701|გადაცემათა კოლოფის მართვის სისტემა არასწორად მუშაობს
+P0706|კოლოფის სელექტორის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0710|კოლოფის ზეთის ტემპერატურის სენსორის წრედი
+P0711|კოლოფის ზეთის ტემპერატურის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P0717|კოლოფის შემავალი ლილვის სიჩქარის სენსორს სიგნალი არ აქვს
+P0731|გადაცემის არასწორი შეფარდება, 1-ლი გადაცემა
+P0732|გადაცემის არასწორი შეფარდება, მე-2 გადაცემა
+P0733|გადაცემის არასწორი შეფარდება, მე-3 გადაცემა
+P0734|გადაცემის არასწორი შეფარდება, მე-4 გადაცემა
+P0735|გადაცემის არასწორი შეფარდება, მე-5 გადაცემა
+P0741|ჰიდროტრანსფორმატორის ბლოკირება არ მუშაობს (გაჭედილია გამორთულზე)
+P0755|გადართვის სოლენოიდი B
+P0760|გადართვის სოლენოიდი C
+P2004|შეწოვის კოლექტორის სარქველები გაჭედილია ღიაზე, ბანკი 1
+P2008|შეწოვის კოლექტორის სარქველების მართვის წრედი გაწყვეტილია, ბანკი 1
+P2015|შეწოვის კოლექტორის სარქველების პოზიციის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P2101|დროსელის ძრავის მართვა არასწორად მუშაობს
+P2106|დროსელის მართვის სისტემა ავარიულ რეჟიმშია, სიმძლავრე შეზღუდულია
+P2111|დროსელი ღიაზეა გაჭედილი
+P2119|დროსელის ელექტრომართვა არასწორად მუშაობს
+P2122|აქსელერატორის პედლის სენსორის D სიგნალი დაბალია
+P2123|აქსელერატორის პედლის სენსორის D სიგნალი მაღალია
+P2127|აქსელერატორის პედლის სენსორის E სიგნალი დაბალია
+P2128|აქსელერატორის პედლის სენსორის E სიგნალი მაღალია
+P2138|აქსელერატორის პედლის D და E სენსორები ერთმანეთს არ ემთხვევა
+P2177|ღარიბი ნარევი არა უქმ სვლაზე, ბანკი 1
+P2178|მდიდარი ნარევი არა უქმ სვლაზე, ბანკი 1
+P2263|ტურბოს წნევის სისტემა არასწორად მუშაობს
+P2279|შეწოვის სისტემაში ჰაერის გაჟონვაა
+P2452|ნაწილაკების ფილტრის (DPF) წნევის სენსორის წრედი
+P2453|ნაწილაკების ფილტრის (DPF) წნევის სენსორი არასწორ მნიშვნელობებს აჩვენებს
+P2454|ნაწილაკების ფილტრის (DPF) წნევის სენსორის სიგნალი დაბალია
+P2455|ნაწილაკების ფილტრის (DPF) წნევის სენსორის სიგნალი მაღალია
+P2459|ნაწილაკების ფილტრის (DPF) რეგენერაცია ზედმეტად ხშირად ხდება
+U0001|CAN ქსელის (მაღალი სიჩქარის) პრობლემა
+U0073|მართვის ბლოკის კავშირის ხაზი გათიშულია (bus off)
+U0151|airbag ბლოკთან კავშირი დაიკარგა
+U0100|ძრავის ბლოკთან კავშირი დაიკარგა
+U0101|გადაცემათა კოლოფის ბლოკთან კავშირი დაიკარგა
+U0121|ABS ბლოკთან კავშირი დაიკარგა
+U0140|ძარის მართვის ბლოკთან (BCM) კავშირი დაიკარგა
+U0155|დაფასთან (ხელსაწყოების პანელთან) კავშირი დაიკარგა`.split('\n').forEach(l=>{const[c,d]=l.split('|');DTC[c]=d});
+function dtcCat(c){
+ const s=c[0],d1=c[1],h=c.slice(0,3);
+ const own=(d1==='1'||(d1==='3'&&s!=='U'))?' ეს მწარმოებლის საკუთარი კოდია, ზუსტი მნიშვნელობა მარკაზეა დამოკიდებული.':'';
+ if(s==='C')return 'შასი: ABS, საჭე, საკიდარი.'+own;
+ if(s==='B')return 'ძარა: airbag, კონდიციონერი, კომფორტის სისტემები.'+own;
+ if(s==='U')return 'ბლოკებს შორის კავშირი (CAN ქსელი).'+own;
+ const m={P00:'საწვავისა და ჰაერის დოზირება, დამატებითი კონტროლი',P01:'საწვავისა და ჰაერის დოზირება',P02:'საწვავისა და ჰაერის დოზირება (ინჟექტორები)',P03:'აალების სისტემა, აალების გამოტოვება',P04:'გამონაბოლქვის დამატებითი კონტროლი',P05:'სიჩქარე, უქმი სვლა, დამხმარე შესასვლელები',P06:'კომპიუტერი და გამოსასვლელი წრედები',P07:'გადაცემათა კოლოფი',P08:'გადაცემათა კოლოფი',P09:'გადაცემათა კოლოფი',P0A:'ჰიბრიდული / ელექტრო სისტემა',P20:'საწვავი, ჰაერი, გამონაბოლქვი',P21:'საწვავი, ჰაერი, დროსელის მართვა',P22:'საწვავი, ჰაერი, გამონაბოლქვი',P24:'გამონაბოლქვის დამატებითი კონტროლი'};
+ return (m[h]||'ძრავი და ტრანსმისია')+'.'+own;
+}
+const dtcText=c=>DTC[c]||'აღწერა ბაზაში არ არის. მოძებნე კოდი მანქანის მარკასთან ერთად.';
+
+/* ================= transports ================= */
+class SerialT{
+ constructor(port){this.pre=port}
+ async open(){
+  let port=this.pre;
+  if(!port)try{port=await navigator.serial.requestPort({filters:[{bluetoothServiceClassId:SPP}],allowedBluetoothServiceClassIds:[SPP]})}
+  catch(e){if(e.name==='NotFoundError'||e.name==='AbortError')throw e;port=await navigator.serial.requestPort()}
+  await port.open({baudRate:38400});
+  this.port=port;this.reader=port.readable.getReader();this.writer=port.writable.getWriter();this.loop();
+ }
+ async loop(){const dec=new TextDecoder();try{for(;;){const{value,done}=await this.reader.read();if(done)break;this.onData(dec.decode(value,{stream:true}))}}catch(e){}if(!this.closing)this.onClose?.()}
+ async write(s){await this.writer.write(new TextEncoder().encode(s))}
+ async close(){this.closing=true;try{await this.reader.cancel()}catch{}try{this.reader.releaseLock();this.writer.releaseLock();await this.port.close()}catch{}}
+}
+class BleT{
+ async open(){
+  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BLE.map(p=>p.s)});
+  this.dev=dev;dev.addEventListener('gattserverdisconnected',()=>{if(!this.closing)this.onClose?.()});
+  const srv=await dev.gatt.connect();let nc,wc;
+  for(const p of BLE){try{const s=await srv.getPrimaryService(p.s);nc=await s.getCharacteristic(p.n);wc=await s.getCharacteristic(p.w);break}catch{nc=wc=null}}
+  if(!nc){try{for(const s of await srv.getPrimaryServices()){for(const c of await s.getCharacteristics()){if(!nc&&(c.properties.notify||c.properties.indicate))nc=c;if(!wc&&(c.properties.write||c.properties.writeWithoutResponse))wc=c}if(nc&&wc)break}}catch{}}
+  if(!nc||!wc)throw new Error('ამ მოწყობილობაზე OBD სერვისი ვერ მოიძებნა. შესაძლოა ის ჩვეულებრივი Bluetooth ადაპტერია და არა BLE.');
+  this.wc=wc;const dec=new TextDecoder();
+  nc.addEventListener('characteristicvaluechanged',e=>this.onData(dec.decode(e.target.value)));
+  await nc.startNotifications();
+ }
+ async write(s){const b=new TextEncoder().encode(s);for(let i=0;i<b.length;i+=20){const ch=b.slice(i,i+20);if(this.wc.properties.writeWithoutResponse)await this.wc.writeValueWithoutResponse(ch);else await this.wc.writeValue(ch)}}
+ async close(){this.closing=true;try{this.dev.gatt.disconnect()}catch{}}
+}
+/* Native Android bridge (APK) */
+const NA=window.AndroidOBD||null;
+const NAT={pending:null,cur:null,http:{},seq:0,ble:null};
+window.__nat={
+ onOpen(){const p=NAT.pending;NAT.pending=null;p?.res()},
+ onError(m){const p=NAT.pending;NAT.pending=null;if(p)p.rej(new Error(m));else if(NAT.cur&&!NAT.cur.closing)NAT.cur.onClose?.()},
+ onData(d){NAT.cur?.onData?.(d)},
+ onClose(){const c=NAT.cur;if(c&&!c.closing)c.onClose?.()},
+ onBleFound(d){NAT.ble?.(d)},
+ onBleScanEnd(){$('bleScan').disabled=false;$('bleScan').textContent='ხელახლა ძებნა';if(!$('bleList').children.length)$('bleList').innerHTML='<span class="mute">ვერაფერი ვიპოვე. ადაპტერი ჩართულია?</span>'},
+ onHttp(id,st,body){const f=NAT.http[id];delete NAT.http[id];f?.(st,body)}
+};
+class NativeT{
+ constructor(kind,a,b){this.kind=kind;this.a=a;this.b=b}
+ open(){return new Promise((res,rej)=>{NAT.pending={res,rej};NAT.cur=this;
+  if(this.kind==='classic')NA.connectClassic(this.a);else if(this.kind==='ble')NA.connectBle(this.a);else NA.connectWifi(this.a,this.b|0);
+  setTimeout(()=>{if(NAT.pending&&NAT.cur===this){NAT.pending=null;try{NA.disconnect()}catch{}rej(new Error('ადაპტერმა 40 წამში არ უპასუხა'))}},40000)})}
+ async write(s){NA.write(s)}
+ async close(){this.closing=true;try{NA.disconnect()}catch{}}
+}
+function httpJSON(url){
+ if(NA)return new Promise((res,rej)=>{const id='h'+(++NAT.seq);NAT.http[id]=(st,body)=>{try{if(st!==200)throw 0;res(JSON.parse(body))}catch{rej(new Error('http'))}};NA.httpGet(url,id);setTimeout(()=>{if(NAT.http[id]){delete NAT.http[id];rej(new Error('timeout'))}},12000)});
+ return fetch(url).then(r=>{if(!r.ok)throw new Error('http');return r.json()})}
+
+/* Demo: simulated ELM327 on a sample car */
+class DemoT{
+ constructor(){this.t0=Date.now();this.codes=['0133','0420'];this.pend=[]}
+ async open(){await sleep(400)}
+ async close(){}
+ async write(s){const cmd=s.trim().toUpperCase().replace(/\s/g,'');setTimeout(()=>this.onData(this.resp(cmd)+'\r\r>'),25+Math.random()*45)}
+ sim(){const t=(Date.now()-this.t0)/1000,drive=Math.max(0,Math.sin(t/9)),j=()=>Math.random();
+  const rpm=780+drive*2600+j()*60,spd=Math.round(drive*95),load=18+drive*55+j()*4;
+  const w=v=>[Math.floor(v/256)&255,Math.floor(v)&255];
+  return{'01':[this.codes.length?0x80|this.codes.length:0,0x07,0xE5,this.codes.length?0x01:0x00],'04':[load*2.55],'05':[Math.min(130,40+70+Math.min(t,60)/3)],'06':[128+(j()-.5)*14],'07':[140],'08':[127],'09':[131],
+   '0B':[30+drive*60],'0C':w(rpm*4),'0D':[spd],'0E':[(8+drive*18+64)*2],'0F':[24+40],'10':w((2.6+drive*28)*100),'11':[(14+drive*40)*2.55],'1C':[6],'1F':w(Math.min(65535,t+412)),
+   '21':w(this.codes.length?132:0),'2F':[0.62*255],'31':w(this.codes.length?3010:0),'33':[98],'3C':w((420+drive*180+40)*10),'42':w((14.1+(j()-.5)*.2)*1000),'44':w(32768),'46':[18+40],'49':[(15+drive*40)*2.55],'4E':w(this.codes.length?5400:0),
+   '51':[1],'5C':[Math.min(135,40+60+Math.min(t,90)/3)],'5E':w((0.8+drive*7)*20),'A6':[0,15,18,62]}}
+ resp(c){
+  if(c.startsWith('AT')){if(c==='ATZ'||c==='ATI')return 'ELM327 v1.5';if(c==='ATRV')return (12.4+Math.random()*.3).toFixed(1)+'V';if(c==='ATDPN')return 'A6';if(c==='ATDP')return 'AUTO, ISO 15765-4 (CAN 11/500)';return 'OK'}
+  const S=this.sim();
+  if(c.startsWith('01')&&c.length===4){const pid=c.slice(2),n=parseInt(pid,16);
+   if(n%32===0){let m=0n;const keys=Object.keys(S).map(k=>parseInt(k,16));for(let i=1;i<=32;i++){if(keys.includes(n+i)||(i===32&&keys.some(k=>k>n+32)))m|=1n<<BigInt(32-i)}if(m===0n&&n>0)return 'NO DATA';return '41'+pid+m.toString(16).toUpperCase().padStart(8,'0')}
+   if(!S[pid])return 'NO DATA';return '41'+pid+S[pid].map(x=>hex2(Math.max(0,Math.min(255,Math.round(x))))).join('')}
+  if(c.startsWith('01')&&c.length>4&&c.length%2===0){let d='41';for(let i=2;i<c.length;i+=2){const p=c.substr(i,2);if(S[p])d+=p+S[p].map(x=>hex2(Math.max(0,Math.min(255,Math.round(x))))).join('')}
+   if(d.length===2)return 'NO DATA';const nb=d.length/2;if(nb<=7)return d;let o=hex2(nb>>8).slice(1)+hex2(nb&255)+'\r0:'+d.slice(0,12),k=1;for(let i=12;i<d.length;i+=14,k++)o+='\r'+(k%16).toString(16).toUpperCase()+':'+d.slice(i,i+14).padEnd(14,'0');return o}
+  if(c==='03')return '43'+hex2(this.codes.length)+this.codes.join('');
+  if(c==='07')return '47'+hex2(this.pend.length)+this.pend.join('');
+  if(c==='0A')return '4A00';
+  if(c==='04'){this.codes=[];return '44'}
+  if(c==='090A')return '017\r0:490A0145434D\r1:002D456E67696E\r2:65436F6E74726F\r3:6C000000000000';
+  if(c==='0902')return '014\r0:490201574155\r1:5A5A5A3856354B\r2:41313233343536';
+  if(c.startsWith('02')&&c.length===6){if(!this.codes.length)return 'NO DATA';const ff={'02':'0133','0C':'2648','0D':'48','05':'8A','04':'A3','11':'4F','06':'8A','07':'8C'}[c.slice(2,4)];return ff?'42'+c.slice(2,4)+'00'+ff:'NO DATA'}
+  return 'NO DATA';
+ }
+}
+
+/* ================= ELM327 protocol ================= */
+const LOG=[];
+function log(dir,t){LOG.push((dir==='>'?'→ ':'← ')+t);if(LOG.length>400)LOG.splice(0,LOG.length-400);if(cur==='rep')$('log').textContent=LOG.join('\n')}
+class ELM{
+ constructor(t){this.t=t;this.buf='';this.q=Promise.resolve();this.res=null;
+  t.onData=d=>{this.buf+=d;const i=this.buf.indexOf('>');if(i>=0&&this.res){const r=this.buf.slice(0,i);this.buf=this.buf.slice(i+1);const f=this.res;this.res=null;f(r)}}}
+ send(cmd,ms=4000){const p=this.q.then(()=>this._send(cmd,ms));this.q=p.catch(()=>{});return p}
+ _send(cmd,ms){return new Promise((res,rej)=>{this.buf='';log('>',cmd);
+  const tm=setTimeout(()=>{this.res=null;log('<','(პასუხი არ მოვიდა)');rej(new Error('timeout'))},ms);
+  this.res=r=>{clearTimeout(tm);const c=cmd.replace(/\s/g,'');const L=r.split(/[\r\n]+/).map(s=>s.trim()).filter(s=>s&&s.replace(/\s/g,'')!==c&&!/^SEARCHING/i.test(s)&&!/^BUS INIT/i.test(s.replace(/\.+$/,'')));log('<',L.join(' | ')||'(ცარიელი)');res(L)};
+  this.t.write(cmd+'\r').catch(e=>{clearTimeout(tm);this.res=null;rej(e)})})}
+}
+const ERRS=['NO DATA','UNABLE TO CONNECT','CAN ERROR','BUS ERROR','BUS INIT: ERROR','DATA ERROR','STOPPED','BUFFER FULL','FB ERROR','LV RESET'];
+const errOf=L=>{const t=L.join(' ').toUpperCase();return ERRS.find(e=>t.includes(e))||(L.some(l=>l==='?')?'?':null)};
+function joinFrames(L){const out=[];let cur=null;
+ for(const l of L){const m=l.match(/^([0-9A-F])\s*:(.*)$/i);
+  if(m){if(m[1]==='0'){if(cur!=null)out.push(cur);cur=''}cur=(cur||'')+hexOf(m[2])}
+  else{const h=hexOf(l);if(/^[0-9A-F]{3}$/.test(h))continue;out.push(h)}}
+ if(cur!=null)out.push(cur);return out}
+
+const S={elm:null,t:null,kind:'',sup:new Set(),info:{},codes:{},ff:{},ready:null,isCAN:true};
+async function q01(pid,ms){const L=await S.elm.send('01'+pid,ms);const want='41'+pid;for(const h of joinFrames(L)){if(h.startsWith(want)){const b=bytesOf(h.slice(4));if(b&&b.length)return b}}return null}
+function parseMulti(h,want){const out={};if(!h.startsWith('41'))return out;let i=2;
+ while(i+2<=h.length){const p=h.substr(i,2);if(!want.includes(p))break;const n=LEN(p),b=bytesOf(h.substr(i+2,n*2));if(!b||b.length<n)break;out[p]=b;i+=2+n*2}return out}
+async function q01multi(pids){const L=await S.elm.send('01'+pids.join(''),3000);const out={};for(const h of joinFrames(L))Object.assign(out,parseMulti(h,pids));return out}
+async function readSupported(){const s=new Set();for(let base=0;base<=0xC0;base+=0x20){const b=await q01(hex2(base)).catch(()=>null);if(!b||b.length<4)break;for(let i=0;i<32;i++)if(b[i>>3]&(0x80>>(i&7)))s.add(hex2(base+i+1));if(!s.has(hex2(base+0x20)))break}return s}
+async function readVin(){const L=await S.elm.send('0902',6000);if(errOf(L))return null;const b=bytesOf(joinFrames(L).join(''))||[];
+ const a=b.map(x=>String.fromCharCode(x)).join('').replace(/[^A-HJ-NPR-Z0-9]/g,'');return a.length>=17?a.slice(0,17):null}
+const decDtc=h=>{const n=parseInt(h[0],16);return 'PCBU'[n>>2]+(n&3)+h.slice(1)};
+async function readDtc(mode){const rh={'03':'43','07':'47','0A':'4A'}[mode];const L=await S.elm.send(mode,8000);const e=errOf(L);if(e==='NO DATA')return[];if(e)throw new Error(e);
+ const out=new Set();for(const h of joinFrames(L)){if(!h.startsWith(rh))continue;let d=h.slice(2);if(S.isCAN)d=d.slice(2);for(let i=0;i+4<=d.length;i+=4){const c=d.substr(i,4);if(c!=='0000'&&/^[0-9A-F]{4}$/.test(c))out.add(decDtc(c))}}return[...out]}
+async function q02(pid){const L=await S.elm.send('02'+pid+'00');for(const h of joinFrames(L)){if(h.startsWith('42'+pid)){const b=bytesOf(h.slice(6));if(b&&b.length)return b}}return null}
+
+/* ================= connect / init ================= */
+function setPill(state,txt){const p=$('pill');p.className='pill '+state;$('pillTxt').textContent=txt}
+async function connect(kind){
+ $('connErr').innerHTML='';
+ live.rows=[];live.hist={};live.last={};S.info={};S.codes={};S.ff={};
+ const t=typeof kind==='object'?new NativeT(kind.k,kind.a,kind.b):kind==='last'?new SerialT(lastPort):kind==='serial'?new SerialT():kind==='ble'?new BleT():new DemoT();
+ try{setPill('busy','დაკავშირება…');await t.open()}
+ catch(e){setPill('','გათიშულია');if(e.name==='NotFoundError'||e.name==='AbortError')return;showErr('ადაპტერთან დაკავშირება ვერ მოხერხდა. შეამოწმე, რომ ადაპტერი ჩართულია და სხვა აპთან არ არის დაკავშირებული (მაგ. Torque). დეტალები: '+(e.message||e.name));return}
+ S.t=t;S.kind=typeof kind==='object'?kind.k:kind;S.elm=new ELM(t);if(typeof kind==='object')store.set('obdLastNative',kind);t.onClose=()=>lost();
+ try{
+  setPill('busy','ადაპტერის მომზადება…');
+  let z=await S.elm.send('ATZ',5000).catch(()=>null);if(!z){await S.elm.send('',2000).catch(()=>{});z=await S.elm.send('ATZ',5000).catch(()=>null)}await sleep(300);
+  for(const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0'])await S.elm.send(c).catch(()=>{});
+  S.info.adapter=(await S.elm.send('ATI').catch(()=>[]))[0]||'';
+  setPill('busy','მანქანასთან დაკავშირება…');
+  let ok=await q01('00',15000).catch(()=>null);
+  if(!ok){for(const pr of ['6','8','7','9','5','4','3','1','2']){if(!S.elm)throw new Error('კავშირი გაწყდა');setPill('busy','ვცდი: '+PROTO[pr]);await S.elm.send('ATSP'+pr).catch(()=>{});ok=await q01('00',pr<'6'?9000:5000).catch(()=>null);if(ok)break}}
+  if(!ok)throw new Error('car');
+  const dp=((await S.elm.send('ATDPN').catch(()=>['']))[0]||'').replace(/^A/,'');
+  S.info.proto=PROTO[dp]||dp;S.info.dp=dp;S.isCAN=/^[6-9A-C]$/.test(dp);
+  S.sup=await readSupported();
+  setPill('on',kind==='demo'?'დემო':'დაკავშირებულია');S.multi=undefined;
+  $('connect').hidden=true;$('app').hidden=false;$('tabs').hidden=false;$('discBtn').hidden=false;
+  buildChips();await readCar();await readCodes();saveHist();
+ }catch(e){
+  const m=e.message==='car'?'ადაპტერი პასუხობს, მაგრამ მანქანა არა. ჩართე ანთება, შეამოწმე, რომ ადაპტერი ბოლომდეა შესული პორტში, და სცადე თავიდან.':'კავშირი გაწყდა: '+e.message;
+  await disconnect(true);showErr(m);
+ }
+}
+function showErr(m){$('connErr').innerHTML=`<div class="alert bad">${esc(m)}</div>`}
+async function disconnect(silent){live.on=false;const t=S.t;S.t=null;S.elm=null;try{await t?.close()}catch{}
+ setPill('','გათიშულია');$('connect').hidden=false;checkLast();$('app').hidden=true;$('tabs').hidden=true;$('discBtn').hidden=true;renderLiveBtn();if(!silent)toast('გათიშულია')}
+function lost(){if(!S.t)return;disconnect(true);showErr('ადაპტერთან კავშირი გაწყდა.')}
+
+/* ================= car info ================= */
+async function readAscii(cmd,rh){const L=await S.elm.send(cmd,4000);if(errOf(L))return null;const h=joinFrames(L)[0]||'';if(!h.startsWith(rh))return null;
+ const b=bytesOf(h.slice(6))||[];const t=b.map(x=>x>=32&&x<127?String.fromCharCode(x):(x===0?'':' ')).join('').replace(/\s+/g,' ').trim();return t||null}
+const TR=[[/^gasoline$/i,'ბენზინი'],[/^diesel$/i,'დიზელი'],[/^electric$/i,'ელექტრო'],[/flexible fuel/i,'ბენზინი / ეთანოლი (FFV)'],[/compressed natural gas/i,'ბუნებრივი აირი'],[/liquefied petroleum/i,'თხევადი აირი'],
+ [/sedan/i,'სედანი'],[/hatchback/i,'ჰეჩბეკი'],[/sport utility|\(SUV\)/i,'ჯიპი (SUV)'],[/crossover/i,'კროსოვერი'],[/coupe/i,'კუპე'],[/convertible|cabriolet/i,'კაბრიოლეტი'],[/wagon/i,'უნივერსალი'],[/minivan/i,'მინივენი'],[/pickup/i,'პიკაპი'],[/^van$|cargo van/i,'ფურგონი'],
+ [/^FWD|front-wheel/i,'წინა'],[/^RWD|rear-wheel/i,'უკანა'],[/^AWD|all-wheel/i,'სრული (AWD)'],[/4WD|4x4|4-wheel/i,'სრული (4x4)'],
+ [/continuously variable|CVT/i,'ვარიატორი'],[/dual.clutch|DCT/i,'რობოტი (DCT)'],[/^automatic|automated manual/i,'ავტომატიკა'],[/^manual|standard/i,'მექანიკა']];
+const tr=v=>{if(!v)return v;for(const[r,t]of TR)if(r.test(v))return t;return v};
+const title=v=>v&&v.replace(/\w\S*/g,w=>w[0]+w.slice(1).toLowerCase());
+async function decodeOnline(v){
+ const key='obdVin_'+v,c=store.get(key,null);if(c){S.info.web=c;return}
+ try{const j=await httpJSON('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/'+v+'?format=json');const r=j&&j.Results&&j.Results[0];if(!r)return;
+  const w={make:r.Make,model:r.Model,trim:r.Trim||r.Series,year:r.ModelYear,engine:r.DisplacementL?(+r.DisplacementL).toFixed(1)+' ლ'+(r.EngineCylinders?`, ${r.EngineCylinders} ცილ.`:'')+(r.EngineHP?`, ${Math.round(r.EngineHP)} ცხ.ძ.`:''):'',fuel:tr(r.FuelTypePrimary),body:tr(r.BodyClass),drive:tr(r.DriveType),trans:tr(r.TransmissionStyle),plant:title([r.PlantCity,r.PlantCountry].filter(Boolean).join(', '))};
+  for(const k in w)if(!w[k]||/^(not applicable|0)$/i.test(w[k]))delete w[k];
+  if(w.make||w.model){S.info.web=w;store.set(key,w)}}catch{}}
+async function readCar(){
+ const I=S.info;
+ I.vin=await readVin().catch(()=>null);
+ I.ecu=await readAscii('090A','490A').catch(()=>null);
+ I.volt=((await S.elm.send('ATRV').catch(()=>['']))[0]||'').replace(/V$/i,'');
+ const get=async p=>S.sup.has(p)?await q01(p).catch(()=>null):null;
+ I.status=await get('01');
+ for(const p of ['1C','51','A6','31','21','4E','1F','42','46']){const b=await get(p);I['p'+p]=b?(P[p]?P[p].f(b):b[0]):null}
+ renderCar();renderReport();
+ if(I.vin&&S.kind!=='demo'){await decodeOnline(I.vin);renderCar();renderReport()}
+}
+function monitors(b){
+ if(!b)return[];const[A,B,C,D]=b,diesel=!!(B&8),out=[];
+ const add=(n,av,inc)=>{if(av)out.push({n,ok:!inc})};
+ add('აალების გამოტოვება',B&1,B&16);add('საწვავის სისტემა',B&2,B&32);add('კომპონენტები',B&4,B&64);
+ const L=diesel?['NMHC კატალიზატორი','NOx / SCR სისტემა',null,'ტურბოს წნევა',null,'გამონაბოლქვის სენსორი','ნაწილაკების ფილტრი (DPF)','EGR / VVT სისტემა']
+                :['კატალიზატორი','გამაცხელებელი კატალიზატორი','საწვავის ორთქლი (EVAP)','მეორადი ჰაერი',null,'ჟანგბადის სენსორი','ჟანგბადის სენსორის გამათბობელი','EGR / VVT სისტემა'];
+ L.forEach((n,i)=>n&&add(n,C&(1<<i),D&(1<<i)));return out}
+function carName(){const I=S.info,w=I.web,o=offlineCar(I.vin);
+ if(w&&(w.make||w.model))return{name:[w.make&&w.make[0]+w.make.slice(1).toLowerCase(),w.model,w.trim].filter(Boolean).join(' ')+(w.year?' · '+w.year:''),src:'ამოცნობილია VIN-ით (NHTSA ბაზა)'};
+ if(o&&o.make)return{name:[o.make,o.model].filter(Boolean).join(' ')+(o.year?' · ~'+o.year:''),src:'ამოცნობილია VIN-ით'};
+ if(I.vin)return{name:'უცნობი მარკა',src:'VIN წაკითხულია, მაგრამ მწარმოებელი ბაზაში არ არის'};
+ return{name:PROTO_HINT[I.dp]||'მანქანა',src:'VIN მიუწვდომელია'}}
+function renderCar(){
+ const I=S.info,v=I.vin,cn=carName(),o=offlineCar(v),w=I.web||{};
+ $('carName').textContent=cn.name;$('carSrc').textContent=cn.src;
+ $('vin').textContent=v||'VIN ვერ წავიკითხე';
+ if(v)$('vinInfo').textContent=[o.country,o.year&&!w.year?`წელი დაახლოებით ${o.year}`:''].filter(Boolean).join(' · ');
+ else $('vinInfo').textContent='ზოგი მანქანა (ძირითადად 2005 წლამდე გამოშვებული) VIN-ს OBD-ით არ აწვდის.';
+ const kv=[['ძრავი',w.engine],['საწვავი (ქარხნული)',w.fuel],['ძარა',w.body],['წამყვანი',w.drive],['კოლოფი',w.trans],['ქარხანა',w.plant],['ძრავის ბლოკი',I.ecu],['პროტოკოლი',I.proto],['ადაპტერი',I.adapter],['აკუმულატორი',I.volt?I.volt+' V':null],['OBD სტანდარტი',I.p1C!=null?OBDSTD[I.p1C]||'კოდი '+I.p1C:null],['საწვავი',I.p51!=null?FUEL[I.p51]||'კოდი '+I.p51:null],
+  ['გარბენი',I.pA6!=null?fmt(I.pA6)+' კმ':null],['წაშლის შემდეგ გავლილი',I.p31!=null?fmt(I.p31)+' კმ':null],['Check Engine-ით გავლილი',I.p21!=null?fmt(I.p21)+' კმ':null],
+  ['დრო წაშლის შემდეგ',I.p4E!=null?fmt(I.p4E/60,1)+' სთ':null],['გარე ტემპერატურა',I.p46!=null?fmt(I.p46)+' °C':null],['ძრავა მუშაობს',I.p1F!=null?fmt(I.p1F/60,1)+' წთ':null],['მხარდაჭერილი პარამეტრები',S.sup.size?S.sup.size+'':null]];
+ $('carKv').innerHTML=kv.filter(x=>x[1]).map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+ const b=I.status,box=$('milBox');
+ if(b){const on=!!(b[0]&0x80),n=b[0]&0x7F;box.className='mil '+(on?'lit':'off');
+  $('milTitle').textContent=on?`Check Engine ანთია: ${n} შეცდომა`:(n?`Check Engine ჩამქრალია, მაგრამ შენახულია ${n} შეცდომა`:'Check Engine ჩამქრალია');
+  $('milSub').textContent=on?'იხილე ჩანართი "შეცდომები".':'ძრავის კომპიუტერი სერიოზულ პრობლემას არ ხედავს.'}
+ else{box.className='mil';$('milTitle').textContent='სტატუსი ვერ წავიკითხე';$('milSub').textContent=''}
+ const ms=monitors(b);S.ready=ms;
+ $('mons').innerHTML=ms.length?ms.map(m=>`<div class="mon"><span>${esc(m.n)}</span><span class="tag ${m.ok?'ok':'no'}">${m.ok?'მზადაა':'არ დასრულებულა'}</span></div>`).join(''):'<span class="mute">მონაცემი არ არის</span>';
+}
+
+/* ================= codes ================= */
+async function readCodes(){
+ $('readDtc').disabled=true;
+ for(const m of ['03','07','0A']){try{S.codes[m]=await readDtc(m)}catch(e){S.codes[m]=null}}
+ S.ff={};
+ if((S.codes['03']||[]).length){const t=await q02('02').catch(()=>null);if(t&&t.length>=2&&(t[0]||t[1])){S.ff.code=decDtc(hex2(t[0])+hex2(t[1]));
+  for(const p of ['0C','0D','05','04','11','06','07','0B','0F']){if(!S.sup.has(p))continue;const b=await q02(p).catch(()=>null);if(b)S.ff[p]=P[p].f(b)}}}
+ $('readDtc').disabled=false;renderCodes();renderReport();
+}
+function codeList(arr){
+ if(arr==null)return '<span class="mute">მანქანამ ეს მოთხოვნა არ მიიღო.</span>';
+ if(!arr.length)return '<div class="empty">✓ შეცდომა არ არის</div>';
+ return arr.map(c=>`<div class="dtc"><div class="code">${esc(c)}</div><div>${esc(dtcText(c))}</div><div class="cat">${esc(dtcCat(c))}</div></div>`).join('')}
+function renderCodes(){
+ for(const m of ['03','07','0A'])$('dtc'+m).innerHTML=codeList(S.codes[m]);
+ const n=(S.codes['03']||[]).length+(S.codes['07']||[]).length,bd=$('badge');$('clearDtc').disabled=!n&&!(S.info.status&&S.info.status[0]&0x80);bd.hidden=!n;bd.textContent=n;
+ const ff=S.ff;
+ $('ff').innerHTML=ff.code?[`<div><span>გამომწვევი შეცდომა</span><b>${esc(ff.code)}</b></div>`,...Object.keys(ff).filter(k=>k!=='code').map(p=>`<div><span>${esc(P[p].n)}</span><b>${fmt(ff[p],P[p].d||0)} ${esc(P[p].u)}</b></div>`)].join(''):'<span class="mute">შენახული მონაცემები არ არის.</span>';
+}
+async function clearCodes(){
+ try{const L=await S.elm.send('04',8000);if(!L.some(l=>hexOf(l).startsWith('44')))throw new Error(errOf(L)||'უარი');toast('შეცდომები წაიშალა');}
+ catch(e){toast('წაშლა ვერ მოხერხდა. ზოგი მანქანა ამას მხოლოდ გამორთული ძრავით უშვებს.',4000)}
+ await readCodes();await readCar();
+}
+
+/* ================= live ================= */
+const live={on:false,rec:false,rows:[],hist:{},last:{},sel:store.get('obdSel',null)};
+function liveList(){return Object.keys(P).filter(p=>S.sup.has(p)&&!['1F','21','31','4D','4E','A6'].includes(p))}
+function buildChips(){
+ const L=liveList();if(!live.sel)live.sel=LIVE_DEFAULT.filter(p=>L.includes(p));
+ live.sel=live.sel.filter(p=>L.includes(p));
+ $('chips').innerHTML=L.map(p=>`<button class="chip" data-p="${p}" aria-pressed="${live.sel.includes(p)}">${esc(P[p].n)}</button>`).join('')||'<span class="mute">მანქანა ცოცხალ მონაცემებს არ აწვდის.</span>';
+ buildTiles();
+}
+const arc='M20 112 A90 90 0 0 1 200 112';
+function buildTiles(){$('selCount').textContent=`${live.sel.length} / ${liveList().length}`;
+ const g=live.sel.filter(p=>P[p].g),t=live.sel.filter(p=>!P[p].g);
+ $('gauges').innerHTML=g.map(p=>`<div class="gauge"><svg viewBox="0 0 220 124" aria-hidden="true"><path d="${arc}" fill="none" stroke="var(--line)" stroke-width="14" stroke-linecap="round"/><path id="ga${p}" d="${arc}" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" fill="none" stroke="var(--acc)" stroke-width="14" stroke-linecap="round" style="transition:stroke-dashoffset .25s"/></svg><div class="v" id="gv${p}">—</div><div class="mute small">${esc(P[p].u)} · ${esc(P[p].n)}</div></div>`).join('');
+ $('gauges').style.display=g.length?'':'none';
+ $('tiles').innerHTML=t.map(p=>`<div class="tile"><span>${esc(P[p].n)}</span><b id="tv${p}">—<small>${esc(P[p].u)}</small></b><svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline id="ts${p}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('');
+}
+function showVal(p,v){
+ const d=P[p],h=live.hist[p]||(live.hist[p]=[]);h.push(v);if(h.length>60)h.shift();
+ if(d.g){const e=$('gv'+p);if(e)e.textContent=fmt(v,d.d||0);const a=$('ga'+p);if(a)a.setAttribute('stroke-dashoffset',100-Math.max(0,Math.min(100,v/d.max*100)))}
+ else{const e=$('tv'+p);if(e)e.firstChild.nodeValue=fmt(v,d.d||0);const s=$('ts'+p);if(s&&h.length>1){const mn=Math.min(...h),mx=Math.max(...h),r=mx-mn||1;s.setAttribute('points',h.map((x,i)=>`${(i/(h.length-1)*100).toFixed(1)},${(26-(x-mn)/r*24).toFixed(1)}`).join(' '))}}
+}
+async function liveLoop(){
+ let n=0,t0=performance.now(),miss=0;
+ while(live.on&&S.elm){
+  if(!live.sel.length){await sleep(300);continue}
+  const row={t:new Date()},sel=[...live.sel];
+  const put=(p,b)=>{const v=P[p].f(b);live.last[p]=v;row[p]=v;showVal(p,v);n++};
+  if(S.isCAN&&S.multi!==false&&sel.length>1){
+   for(let i=0;i<sel.length&&live.on&&S.elm;i+=6){const ch=sel.slice(i,i+6);
+    try{const r=await q01multi(ch),k=Object.keys(r);k.forEach(p=>put(p,r[p]));
+     if(k.length){S.multi=true;miss=0}else if(S.multi!==true&&++miss>=2){S.multi=false;break}}catch(e){if(!S.elm)break}}
+  }else{
+   for(const p of sel){if(!live.on||!S.elm)break;try{const b=await q01(p,2500);if(b)put(p,b)}catch(e){if(!S.elm)break}}
+  }
+  if(live.rec){live.rows.push(row);$('csvBtn').disabled=false}
+  const dt=(performance.now()-t0)/1000;if(dt>2){$('hz').textContent=`${(n/dt).toFixed(1)} მნიშვნელობა/წმ`+(S.multi?' · სწრაფი რეჟიმი':'')+(live.rec?` · ჩაწერილია ${live.rows.length}`:'');n=0;t0=performance.now()}
+ }
+}
+function renderLiveBtn(){$('liveBtn').textContent=live.on?'გაჩერება':'დაწყება';$('recBtn').classList.toggle('rec',live.rec);$('recBtn').textContent=live.rec?'■ ჩაწერს…':'● ჩაწერა'}
+let wake=null;
+async function lockScreen(){if(NA){try{NA.keepAwake(live.on)}catch{}return}try{if(live.on&&'wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}}catch{}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lockScreen()});
+function startLive(){if(live.on||!S.elm)return;live.on=true;renderLiveBtn();lockScreen();liveLoop()}
+function stopLive(){live.on=false;live.rec=false;renderLiveBtn();$('hz').textContent='';if(NA)try{NA.keepAwake(false)}catch{};try{wake?.release()}catch{}wake=null}
+function csv(){
+ const cols=[...new Set(live.rows.flatMap(r=>Object.keys(r).filter(k=>k!=='t')))];
+ const lines=[['დრო',...cols.map(p=>`${P[p].n} (${P[p].u})`)].join(',')];
+ for(const r of live.rows){const t=r.t;const ts=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')} ${t.toTimeString().slice(0,8)}`;lines.push([ts,...cols.map(p=>r[p]==null?'':(+r[p].toFixed(3)))].join(','))}
+ download(`obd-${Date.now()}.csv`,lines.join('\n'),'text/csv');
+}
+
+/* ================= report ================= */
+function reportText(){
+ const I=S.info,d=new Date(),L=[];
+ L.push('OBD დიაგნოსტიკის ანგარიში',`თარიღი: ${d.toLocaleDateString('ka-GE')} ${d.toTimeString().slice(0,5)}`+(S.kind==='demo'?'  (დემო მონაცემები)':''),'');
+ L.push('მანქანა: '+carName().name);if(I.vin)L.push('VIN: '+I.vin);if(I.web?.engine)L.push('ძრავი: '+I.web.engine);if(I.ecu)L.push('ძრავის ბლოკი: '+I.ecu);
+ if(I.proto)L.push('პროტოკოლი: '+I.proto);if(I.volt)L.push('აკუმულატორი: '+I.volt+' V');
+ if(I.pA6!=null)L.push('გარბენი: '+fmt(I.pA6)+' კმ');if(I.p31!=null)L.push('გავლილი შეცდომების წაშლის შემდეგ: '+fmt(I.p31)+' კმ');
+ if(I.status)L.push('Check Engine: '+(I.status[0]&0x80?'ანთია':'ჩამქრალია'));
+ const sec=(t,a)=>{L.push('',t+':');if(a==null)L.push('  ვერ წავიკითხე');else if(!a.length)L.push('  არ არის');else a.forEach(c=>L.push(`  ${c}: ${dtcText(c)}`))};
+ sec('შენახული შეცდომები',S.codes['03']);sec('მოლოდინში მყოფი',S.codes['07']);sec('მუდმივი',S.codes['0A']);
+ if(S.ff.code){L.push('','Freeze frame ('+S.ff.code+'):');for(const p in S.ff)if(p!=='code')L.push(`  ${P[p].n}: ${fmt(S.ff[p],P[p].d||0)} ${P[p].u}`)}
+ if(S.ready&&S.ready.length){L.push('','მზადყოფნა ტექდათვალიერებისთვის:');S.ready.forEach(m=>L.push(`  ${m.ok?'✓':'✗'} ${m.n}${m.ok?'':' (არ დასრულებულა)'}`))}
+ if(I.vin&&(I.p31!=null&&I.p31<200&&I.status&&!(I.status[0]&0x80))&&S.ready?.some(m=>!m.ok))L.push('','⚠ შეცდომები ცოტა ხნის წინ წაშლილა და ზოგი შემოწმება დასრულებული არ არის. მეორადი მანქანის ყიდვისას ეს საეჭვო ნიშანია.');
+ return L.join('\n');
+}
+function renderReport(){$('rep').textContent=reportText()}
+
+/* ================= tabs & events ================= */
+let cur='car';
+function tab(t){cur=t;document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('.tabpane').forEach(p=>p.classList.toggle('on',p.id==='pane-'+t));
+ if(t!=='live'&&!live.rec)stopLive();if(t==='rep'){renderReport();$('log').textContent=LOG.join('\n')}window.scrollTo(0,0)}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)tab(b.dataset.t)});
+$('cSerial').onclick=()=>{if(!navigator.serial){showErr('ეს ბრაუზერი ჩვეულებრივ Bluetooth-ს ვერ უკავშირდება. გახსენი გვერდი Android-ზე, Chrome-ის ბოლო ვერსიით.');return}connect('serial')};
+$('cBle').onclick=()=>{if(!navigator.bluetooth){showErr('ეს ბრაუზერი Bluetooth LE-ს არ უჭერს მხარს. გახსენი Chrome-ით.');return}connect('ble')};
+$('cDemo').onclick=()=>connect('demo');
+let lastPort=null;
+async function checkLast(){try{const ps=navigator.serial?await navigator.serial.getPorts():[];lastPort=ps[ps.length-1]||null;$('cLast').hidden=!lastPort;$('cSerial').classList.toggle('main',!lastPort)}catch{}}
+$('cLast').onclick=()=>lastPort&&connect('last');checkLast();
+$('discBtn').onclick=()=>disconnect();
+$('refreshCar').onclick=async e=>{e.target.disabled=true;await readCar().catch(()=>{});e.target.disabled=false};
+$('readDtc').onclick=()=>readCodes();
+$('clearDtc').onclick=()=>$('clearDlg').showModal();
+$('dlgNo').onclick=()=>$('clearDlg').close();
+$('dlgYes').onclick=()=>{$('clearDlg').close();clearCodes()};
+$('liveBtn').onclick=()=>live.on?stopLive():startLive();
+$('recBtn').onclick=()=>{live.rec=!live.rec;if(live.rec){live.rows=[];$('csvBtn').disabled=true;startLive()}renderLiveBtn()};
+$('csvBtn').onclick=csv;
+$('chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;const p=c.dataset.p;const i=live.sel.indexOf(p);if(i>=0)live.sel.splice(i,1);else live.sel.push(p);c.setAttribute('aria-pressed',i<0);store.set('obdSel',live.sel);buildTiles();for(const q of live.sel)if(live.last[q]!=null)showVal(q,live.last[q])});
+$('copyRep').onclick=async()=>{if(NA){NA.copy(reportText());toast('დაკოპირდა');return}try{await navigator.clipboard.writeText(reportText());toast('დაკოპირდა')}catch{toast('კოპირება ვერ მოხერხდა')}};
+if(navigator.share||NA)$('shareRep').hidden=false;
+$('shareRep').onclick=async()=>{if(NA){NA.share(reportText());return}try{await navigator.share({title:'OBD ანგარიში',text:reportText()})}catch{}};
+$('dlRep').onclick=()=>download(`obd-report-${S.info.vin||Date.now()}.txt`,reportText());
+$('termF').onsubmit=async e=>{e.preventDefault();const v=$('termI').value.trim().toUpperCase();if(!v||!S.elm)return;$('termI').value='';await S.elm.send(v,8000).catch(()=>{});$('log').textContent=LOG.join('\n');$('log').scrollTop=1e9};
+const sup=[];if(!navigator.serial)sup.push('ჩვეულებრივი Bluetooth');if(!navigator.bluetooth)sup.push('Bluetooth LE');
+if(sup.length)$('support').innerHTML=`<div class="alert">ამ ბრაუზერში მიუწვდომელია: ${esc(sup.join(', '))}. ადაპტერთან დასაკავშირებლად გახსენი გვერდი Chrome-ით Android-ზე. დემო რეჟიმი ყველგან მუშაობს.</div>`;
+function saveHist(){if(S.kind==='demo')return;const h=store.get('obdHist',[]);const I=S.info;
+ h.unshift({d:Date.now(),name:carName().name,vin:I.vin||'',codes:[...(S.codes['03']||[]),...(S.codes['07']||[])],km:I.pA6??null});store.set('obdHist',h.slice(0,30));renderHist()}
+function renderHist(){const h=store.get('obdHist',[]);
+ $('hist').innerHTML=h.length?h.map(x=>`<div class="mon" style="margin-bottom:6px"><span><b>${esc(x.name)}</b><br><span class="mute small num">${esc(new Date(x.d).toLocaleString('ka-GE'))}${x.vin?' · '+esc(x.vin):''}</span></span><span class="tag ${x.codes.length?'no':'ok'}">${x.codes.length?esc(x.codes.join(' ')):'შეცდომა არ არის'}</span></div>`).join(''):'<span class="mute">ჯერ ცარიელია.</span>'}
+renderHist();
+if(NA){
+ document.querySelector('.opts').querySelectorAll('#cSerial,#cBle,#cLast').forEach(b=>b.hidden=true);
+ $('nativeBox').hidden=false;$('support').innerHTML='';$('nativeBox').after($('cDemo'));$('cDemo').style.marginTop='14px';$('cDemo').style.width='100%';
+ const li=document.querySelectorAll('.steps li');li[2].textContent='ჩვეულებრივი Bluetooth ადაპტერისთვის: ჯერ ტელეფონის Bluetooth-ის პარამეტრებში დააწყვილე (PIN ხშირად 1234 ან 0000). BLE ადაპტერს დაწყვილება არ სჭირდება, Wi-Fi ადაპტერისთვის კი მის Wi-Fi ქსელს მიუერთდი.';li[3].textContent='აირჩიე ადაპტერის ტიპი და დააჭირე მის სახელს.';
+ const last=store.get('obdLastNative',null);
+ if(last){const b=document.createElement('button');b.className='opt main';b.innerHTML=`<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><div><b>ბოლო ადაპტერი: ${esc(last.n||last.a)}</b><span>ერთი შეხებით დაკავშირება</span></div>`;b.onclick=()=>connect(last);document.querySelector('.opts').prepend(b)}
+ const seg=document.querySelector('.seg');
+ seg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-selected',x===b));document.querySelectorAll('.nk').forEach(n=>n.hidden=n.id!=='nk-'+b.dataset.k);if(b.dataset.k==='classic')loadPaired()});
+ const isObd=n=>/obd|elm|v-?link|vgate|icar|konnwei|kw\d|obdlink|vlinker|car|scan|diag/i.test(n||'');
+ const devBtn=(d,k)=>`<button class="dev${isObd(d.name)?' obd':''}" data-a="${esc(d.address)}" data-n="${esc(d.name||'')}" data-k="${k}"><div><b>${esc(d.name||'უსახელო მოწყობილობა')}</b><span>${esc(d.address)}</span></div>${isObd(d.name)?'<span class="tag ok">OBD</span>':''}</button>`;
+ window.loadPaired=function(){let L=[];try{L=JSON.parse(NA.paired()||'[]')}catch{}
+  if(L.error){$('pairedList').innerHTML=`<div class="alert">${esc(L.error)}</div>`;return}
+  L.sort((a,b)=>isObd(b.name)-isObd(a.name));
+  $('pairedList').innerHTML=L.length?L.map(d=>devBtn(d,'classic')).join(''):'<div class="alert">დაწყვილებული მოწყობილობა არ არის. დააჭირე "Bluetooth-ის პარამეტრებს" და დააწყვილე ადაპტერი (PIN ხშირად 1234 ან 0000).</div>'};
+ loadPaired();
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!S.t)loadPaired()});
+ $('refreshPaired').onclick=loadPaired;$('btSettings').onclick=()=>NA.openBtSettings();
+ $('bleScan').onclick=()=>{$('bleList').innerHTML='';const seen=new Set();$('bleScan').disabled=true;$('bleScan').textContent='ვეძებ…';
+  NAT.ble=d=>{if(seen.has(d.address))return;seen.add(d.address);$('bleList').insertAdjacentHTML(isObd(d.name)?'afterbegin':'beforeend',devBtn(d,'ble'))};
+  const r=NA.scanBle();if(r){$('bleList').innerHTML=`<div class="alert">${esc(r)}</div>`;$('bleScan').disabled=false;$('bleScan').textContent='ძებნა'}};
+ $('nativeBox').addEventListener('click',e=>{const b=e.target.closest('.dev');if(b)connect({k:b.dataset.k,a:b.dataset.a,n:b.dataset.n})});
+ $('wfGo').onclick=()=>{const h=$('wfHost').value.trim(),pt=parseInt($('wfPort').value,10)||35000;connect({k:'wifi',a:h,b:pt,n:h+':'+pt})};
+}
+if(!NA&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.__obd={S,DemoT,ELM,readDtc,readVin,decDtc,joinFrames,connect};
+}
+</script>
+</body>
+</html>
