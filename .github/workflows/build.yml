@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,3 +26,12 @@ jobs:
         with:
           name: OBD-skaneri-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk OBD-skaneri.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: OBD სკანერი (ბოლო ვერსია)
+          body: "ჩამოტვირთე OBD-skaneri.apk ტელეფონზე და დააყენე."
+          files: OBD-skaneri.apk
+          make_latest: true
