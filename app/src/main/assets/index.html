@@ -765,7 +765,7 @@ async function connect(kind){
   $('connect').hidden=true;$('app').hidden=false;$('tabs').hidden=false;$('discBtn').hidden=false;
   buildChips();await readCar();await readCodes();saveHist();
  }catch(e){
-  const m=e.message==='car'?'ადაპტერი პასუხობს, მაგრამ მანქანა არა. ჩართე ანთება, შეამოწმე, რომ ადაპტერი ბოლომდეა შესული პორტში, და სცადე თავიდან.':'კავშირი გაწყდა: '+e.message;
+  const m=e.message==='car'?'ადაპტერი ('+(S.info.adapter||'ELM327')+') პასუხობს, მაგრამ მანქანა არა. ყველა 9 პროტოკოლი ვცადე. შეამოწმე: ანთება ჩართულია, ადაპტერი ბოლომდეა შესული და მისი ნათურა ანთია. თუ მანქანა 2008 წლამდე გამოშვებული Ford-ია (ან GM/Chrysler), მას J1850 პროტოკოლი აქვს, რომელიც ბევრ იაფ ELM327 კლონს (განსაკუთრებით v2.1-ს) უბრალოდ არ აქვს. ასეთ დროს სხვა მანქანებზე ადაპტერი მუშაობს, ამ მანქანაზე კი არა. საჭიროა ადაპტერი, რომელიც J1850 PWM/VPW-ს უჭერს მხარს (მაგ. OBDLink, Vgate iCar Pro).':'კავშირი გაწყდა: '+e.message;
   await disconnect(true);showErr(m);
  }
 }
