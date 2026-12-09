@@ -769,7 +769,8 @@ async function connect(kind){
   await disconnect(true);showErr(m);
  }
 }
-function showErr(m){$('connErr').innerHTML=`<div class="alert bad">${esc(m)}</div>`}
+function showErr(m){$('connErr').innerHTML=`<div class="alert bad">${esc(m)}</div>`+(LOG.length?`<details class="card" style="margin-top:8px"><summary>ადაპტერის ჟურნალი</summary><pre class="rep" id="errLog" style="max-height:40vh">${esc(LOG.slice(-80).join('\n'))}</pre><div class="row" style="margin-top:8px"><button class="btn pri" id="errCopy">ჟურნალის კოპირება</button></div></details>`:'');
+ const c=$('errCopy');if(c)c.onclick=async()=>{const t=LOG.slice(-80).join('\n');if(NA){NA.copy(t);toast('დაკოპირდა');return}try{await navigator.clipboard.writeText(t);toast('დაკოპირდა')}catch{toast('კოპირება ვერ მოხერხდა')}}}
 async function disconnect(silent){live.on=false;const t=S.t;S.t=null;S.elm=null;try{await t?.close()}catch{}
  setPill('','გათიშულია');$('connect').hidden=false;checkLast();$('app').hidden=true;$('tabs').hidden=true;$('discBtn').hidden=true;renderLiveBtn();if(!silent)toast('გათიშულია')}
 function lost(){if(!S.t)return;disconnect(true);showErr('ადაპტერთან კავშირი გაწყდა.')}
